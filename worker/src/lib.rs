@@ -253,6 +253,18 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
         };
     }
 
+    let ua_hdr = req.headers().get("User-Agent").ok().flatten().unwrap_or_default();
+    let chal_secret = format!("hg-gate-{}", env.var("FIREBASE_PROJECT_ID").map(|v| v.to_string()).unwrap_or_default());
+    if path == "/__hg_challenge.js" {
+        return apply_security_headers(middleware::challenge::serve_challenge_js()?, &origin);
+    }
+    if path == "/__hg_verify" && req.method() == Method::Post {
+        return apply_security_headers(middleware::challenge::handle_verify(req, &client_ip, &ua_hdr, &chal_secret).await?, &origin);
+    }
+    let is_html_nav = req.method() == Method::Get && (path == "/" || !path.contains('.')) && !ua_hdr.contains("HgChatClient");
+    if is_html_nav && !middleware::challenge::has_valid_clearance(&req, &client_ip, &ua_hdr, &chal_secret) {
+        return apply_security_headers(middleware::challenge::serve_challenge_html(&client_ip, &ua_hdr, &chal_secret)?, &origin);
+    }
     let resp = env.get_binding::<Fetcher>("ASSETS")?.fetch_request(req).await?;
     { let mut raw = resp; let st = raw.status_code(); let hdrs = raw.headers().clone(); let body = raw.bytes().await?; let mut fresh = Response::from_bytes(body)?.with_status(st); for (hk, hv) in hdrs.entries() { let _ = fresh.headers_mut().set(&hk, &hv); } apply_security_headers(fresh, &origin) }
 }
