@@ -100,7 +100,7 @@ export const MediaAttachment: React.FC<MediaAttachmentProps> = ({
 
   if (msgType === "image") {
     return (
-      <a href={url} target="_blank" rel="noreferrer" className="block">
+      <a href={/^https?:\/\//i.test(url) ? url : "#"} target="_blank" rel="noopener noreferrer nofollow" className="block">
         <img
           src={url}
           alt={displayName}

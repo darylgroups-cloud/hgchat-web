@@ -61,6 +61,24 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
         return apply_security_headers(empty, &origin);
     }
 
+    if path == "/robots.txt" {
+        let mut resp = Response::ok("User-agent: *\nDisallow: /\n")?;
+        let _ = resp.headers_mut().set("Content-Type", "text/plain; charset=utf-8");
+        return apply_security_headers(resp, &origin);
+    }
+    let client_ip = req.headers().get("CF-Connecting-IP").ok().flatten().unwrap_or_else(|| "unknown".to_string());
+    if let Some(bot_reason) = middleware::security::is_blocked_bot_or_scanner(&req) {
+        let _ = middleware::security::check_rate_limit(&format!("bot_ban:{}", client_ip), 1, 300_000);
+        return json_err(403, bot_reason, &origin);
+    }
+    let is_write = matches!(req.method(), Method::Post | Method::Put | Method::Delete | Method::Patch);
+    if is_write && !middleware::security::check_rate_limit(&format!("ip_w:{}", client_ip), 60, 60_000) {
+        return json_err(429, "Vuot gioi han tan suat ghi du lieu", &origin);
+    }
+    if !middleware::security::check_rate_limit(&format!("ip_r:{}", client_ip), 240, 60_000) {
+        return json_err(429, "Vuot gioi han tan suat truy cap", &origin);
+    }
+
     if path == "/ws/inbox" {
         let url = req.url()?;
         let token = url
@@ -213,7 +231,7 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
     }
 
     let resp = env.get_binding::<Fetcher>("ASSETS")?.fetch_request(req).await?;
-    apply_security_headers(resp, &origin)
+    { let mut raw = resp; let st = raw.status_code(); let hdrs = raw.headers().clone(); let body = raw.bytes().await?; let mut fresh = Response::from_bytes(body)?.with_status(st); for (hk, hv) in hdrs.entries() { let _ = fresh.headers_mut().set(&hk, &hv); } apply_security_headers(fresh, &origin) }
 }
 
 #[event(scheduled)]

@@ -1,3 +1,4 @@
+import { inspectTextForMaliciousLinks } from "./lib/securityGuard";
 import { KeepAlivePane } from './components/KeepAlivePane';
 import { forceStopAllCallAudio } from "./lib/callTones";
 import { isNativeAndroidApk } from "./lib/push";
@@ -192,7 +193,7 @@ const MediaAttachment: React.FC<{
 
     return (
       <div className="mt-1 space-y-1.5">
-        <a href={url} target="_blank" rel="noreferrer" className="block">
+        <a href={/^https?:\/\//i.test(url) ? url : "#"} target="_blank" rel="noopener noreferrer nofollow" className="block">
           <img
             src={url}
             alt={fileName}
@@ -1477,7 +1478,7 @@ export function App() {
       try {
         const res = await apiFetch<{ message: ChatMessage }>(`/api/messages/${editingMsg.id}`, {
           method: "PUT",
-          body: JSON.stringify({ content: trimmed }),
+          body: JSON.stringify({ content: (() => { const g = inspectTextForMaliciousLinks(trimmed); if (!g.ok) throw new Error(g.reason || "Liên kết nhạy cảm bị chặn"); return trimmed; })() }),
         });
         setMessages((prev) => prev.map((m) => (m.id === editingMsg.id ? res.message : m)));
         broadcastRoom({ type: "message_edited", message: res.message });

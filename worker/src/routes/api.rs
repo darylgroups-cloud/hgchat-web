@@ -1,6 +1,4 @@
-use crate::middleware::security::{
-    check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, verify_totp_code,
-};
+use crate::middleware::security::{check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, verify_totp_code, validate_message_security, validate_upload_security};
 use crate::models::{
     AcceptContactBody, AuthContext, ChatMemberInfo, ChatRow, ContactRow, MessageRow,
     PushSubscribeBody, RingCallBody, SaveContactBody, UserRow, UserSettingsRow,
@@ -831,6 +829,13 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
             let eff_days = sanitize_retention(chat.retention_days);
             let expires_at = now + eff_days * 86_400_000;
 
+            if !check_rate_limit(&format!("msg_u:{}", ctx.user.id), 35, 60_000) {
+                return json_err(429, "Ban gui tin nhan qua nhanh, vui long cho it giay", origin);
+            }
+            if let Err(reason) = validate_message_security(&body.content) {
+                return json_err(400, &reason, origin);
+            }
+
             db.prepare("INSERT INTO messages (id, chat_id, sender_id, reply_to_id, content, msg_type, media_key, expires_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
                 .bind(&[
                     JsValue::from_str(&msg_id),
@@ -1062,6 +1067,9 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         };
         if body.size_bytes <= 0 || body.size_bytes > 524_288_000 {
             return json_err(400, "Dung luong file phai tu 1B den 500MB", origin);
+        }
+        if let Err(reason) = validate_upload_security(&body.file_name, &body.mime_type) {
+            return json_err(400, &reason, origin);
         }
         let role_opt = db
             .prepare("SELECT role FROM chat_members WHERE chat_id = ?1 AND user_id = ?2")
@@ -1310,6 +1318,9 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         if body.size_bytes <= 0 || body.size_bytes > 26_214_400 {
             return json_err(400, "Dung luong file phai nho hon 25MB", origin);
         }
+        if let Err(reason) = validate_upload_security(&body.file_name, &body.mime_type) {
+            return json_err(400, &reason, origin);
+        }
         let role_opt = db
             .prepare("SELECT role FROM chat_members WHERE chat_id = ?1 AND user_id = ?2")
             .bind(&[JsValue::from_str(&body.chat_id), JsValue::from_str(&ctx.user.id)])?
@@ -1393,6 +1404,9 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
             .is_some();
         if !is_member {
             return json_err(403, "Khong co quyen truy cap tep rieng tu nay", origin);
+        }
+        if let Err(reason) = validate_upload_security(&m.file_name, &m.mime_type) {
+            return json_err(403, &reason, origin);
         }
 
         let view_url = match build_r2_presigned_url(env, "GET", &m.media_key, 900) {

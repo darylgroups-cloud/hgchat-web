@@ -1,3 +1,4 @@
+import { validateSafeUploadFile } from "./securityGuard";
 import { apiFetch } from "./api";
 
 const viewCache = new Map<string, { url: string; fileName: string; mimeType: string; sizeBytes: number; exp: number }>();
