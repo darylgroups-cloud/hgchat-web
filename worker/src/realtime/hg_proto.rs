@@ -1,0 +1,155 @@
+use chacha20poly1305::{
+    aead::{Aead, KeyInit, Payload},
+    ChaCha20Poly1305, Key, Nonce,
+};
+use serde::{Deserialize, Serialize};
+use x25519_dalek::{PublicKey, StaticSecret};
+
+pub const MAGIC: [u8; 3] = [0x48, 0x47, 0x01];
+pub const HEADER_LEN: usize = 11;
+pub const TAG_LEN: usize = 16;
+
+pub const OP_HANDSHAKE: u8 = 0x01;
+pub const OP_MSG_BIN: u8 = 0x02;
+pub const OP_ACK: u8 = 0x03;
+pub const OP_EPHEMERAL: u8 = 0x04;
+pub const OP_STREAM_CHUNK: u8 = 0x05;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct HgCryptoState {
+    pub secret_key: [u8; 32],
+    pub public_key: [u8; 32],
+    pub shared_key: Option<[u8; 32]>,
+    pub local_salt: [u8; 4],
+    pub peer_salt: [u8; 4],
+    pub tx_seq: u32,
+    pub rx_max_seq: u32,
+    pub rx_window: u64,
+}
+
+impl HgCryptoState {
+    pub fn new_responder() -> Self {
+        let mut seed = [0u8; 36];
+        let _ = getrandom::getrandom(&mut seed);
+        let mut sk = [0u8; 32];
+        sk.copy_from_slice(&seed[0..32]);
+        let mut local_salt = [0u8; 4];
+        local_salt.copy_from_slice(&seed[32..36]);
+        let secret = StaticSecret::from(sk);
+        let public_key = PublicKey::from(&secret).to_bytes();
+        Self {
+            secret_key: sk,
+            public_key,
+            shared_key: None,
+            local_salt,
+            peer_salt: [0u8; 4],
+            tx_seq: 0,
+            rx_max_seq: 0,
+            rx_window: 0,
+        }
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.shared_key.is_some()
+    }
+
+    pub fn accept_and_reply_handshake(&mut self, frame: &[u8]) -> Option<Vec<u8>> {
+        if frame.len() != HEADER_LEN + 36 || frame[0..3] != MAGIC || frame[3] != OP_HANDSHAKE {
+            return None;
+        }
+        let mut peer_pub = [0u8; 32];
+        peer_pub.copy_from_slice(&frame[11..43]);
+        self.peer_salt.copy_from_slice(&frame[43..47]);
+        let secret = StaticSecret::from(self.secret_key);
+        let shared = secret.diffie_hellman(&PublicKey::from(peer_pub));
+        self.shared_key = Some(*shared.as_bytes());
+        self.rx_max_seq = 0;
+        self.rx_window = 0;
+
+        let mut out = Vec::with_capacity(HEADER_LEN + 36);
+        out.extend_from_slice(&MAGIC);
+        out.extend_from_slice(&[OP_HANDSHAKE, 0x00]);
+        out.extend_from_slice(&0u32.to_be_bytes());
+        out.extend_from_slice(&36u16.to_be_bytes());
+        out.extend_from_slice(&self.public_key);
+        out.extend_from_slice(&self.local_salt);
+        Some(out)
+    }
+
+    fn nonce(&self, outgoing: bool, seq: u32) -> [u8; 12] {
+        let mut n = [0u8; 12];
+        if outgoing {
+            n[0..4].copy_from_slice(&self.local_salt);
+            n[4] = 0x02;
+        } else {
+            n[0..4].copy_from_slice(&self.peer_salt);
+            n[4] = 0x01;
+        }
+        n[8..12].copy_from_slice(&seq.to_be_bytes());
+        n
+    }
+
+    fn check_replay(&mut self, seq: u32) -> bool {
+        if seq == 0 { return false; }
+        if self.rx_max_seq == 0 {
+            self.rx_max_seq = seq;
+            self.rx_window = 1;
+            return true;
+        }
+        if seq > self.rx_max_seq {
+            let shift = seq - self.rx_max_seq;
+            self.rx_window = if shift >= 64 { 1 } else { (self.rx_window << shift) | 1 };
+            self.rx_max_seq = seq;
+            true
+        } else {
+            let diff = self.rx_max_seq - seq;
+            if diff >= 64 { return false; }
+            let mask = 1u64 << diff;
+            if (self.rx_window & mask) != 0 { return false; }
+            self.rx_window |= mask;
+            true
+        }
+    }
+
+    pub fn encrypt(&mut self, opcode: u8, flags: u8, plain: &[u8]) -> Option<Vec<u8>> {
+        let key = self.shared_key?;
+        let c_len = plain.len() + TAG_LEN;
+        if c_len > u16::MAX as usize { return None; }
+        if self.tx_seq == u32::MAX {
+            return None;
+        }
+        self.tx_seq += 1;
+        let seq = self.tx_seq;
+        let mut hdr = [0u8; HEADER_LEN];
+        hdr[0..3].copy_from_slice(&MAGIC);
+        hdr[3] = opcode;
+        hdr[4] = flags;
+        hdr[5..9].copy_from_slice(&seq.to_be_bytes());
+        hdr[9..11].copy_from_slice(&(c_len as u16).to_be_bytes());
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&key));
+        let ct = cipher.encrypt(
+            Nonce::from_slice(&self.nonce(true, seq)),
+            Payload { msg: plain, aad: &hdr },
+        ).ok()?;
+        let mut out = Vec::with_capacity(HEADER_LEN + ct.len());
+        out.extend_from_slice(&hdr);
+        out.extend_from_slice(&ct);
+        Some(out)
+    }
+
+    pub fn decrypt(&mut self, frame: &[u8]) -> Option<(u8, Vec<u8>)> {
+        let key = self.shared_key?;
+        if frame.len() < HEADER_LEN + TAG_LEN || frame[0..3] != MAGIC { return None; }
+        let op = frame[3];
+        let seq = u32::from_be_bytes([frame[5], frame[6], frame[7], frame[8]]);
+        let d_len = u16::from_be_bytes([frame[9], frame[10]]) as usize;
+        if frame.len() != HEADER_LEN + d_len { return None; }
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&key));
+        let plain = cipher.decrypt(
+            Nonce::from_slice(&self.nonce(false, seq)),
+            Payload { msg: &frame[HEADER_LEN..], aad: &frame[0..HEADER_LEN] },
+        ).ok()?;
+        if !self.check_replay(seq) { return None; }
+        Some((op, plain))
+    }
+}

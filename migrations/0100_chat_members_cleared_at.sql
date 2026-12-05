@@ -1,0 +1,1 @@
+ALTER TABLE chat_members ADD COLUMN cleared_at INTEGER NOT NULL DEFAULT 0;

@@ -1,0 +1,172 @@
+@import "tailwindcss";
+
+@property --ai-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes ai-border-spin {
+  to {
+    --ai-angle: 360deg;
+  }
+}
+
+@keyframes ai-aurora-shift {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes ai-beam-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-20deg);
+  }
+}
+
+@keyframes ai-sonar {
+  0% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(56, 189, 248, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0);
+  }
+}
+
+.ai-aurora-bg {
+  background-color: #020617;
+  background-image:
+    radial-gradient(circle at 15% 15%, rgba(14, 165, 233, 0.14), transparent 38%),
+    radial-gradient(circle at 85% 20%, rgba(139, 92, 246, 0.14), transparent 40%),
+    radial-gradient(circle at 50% 90%, rgba(16, 185, 129, 0.1), transparent 42%),
+    linear-gradient(rgba(56, 189, 248, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
+
+.ai-neon-card {
+  position: relative;
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(2, 6, 23, 0.97)) padding-box,
+    conic-gradient(
+      from var(--ai-angle),
+      rgba(56, 189, 248, 0.15) 0%,
+      #38bdf8 20%,
+      #818cf8 40%,
+      #e879f9 55%,
+      #34d399 75%,
+      rgba(56, 189, 248, 0.15) 100%
+    ) border-box;
+  animation: ai-border-spin 4.5s linear infinite;
+  box-shadow: 0 0 35px -10px rgba(56, 189, 248, 0.32), 0 0 60px -20px rgba(168, 85, 247, 0.25);
+}
+
+.ai-neon-pill {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(#090f1f, #090f1f) padding-box,
+    conic-gradient(
+      from var(--ai-angle),
+      #0ea5e9,
+      #a855f7,
+      #10b981,
+      #38bdf8
+    ) border-box;
+  animation: ai-border-spin 3.2s linear infinite;
+}
+
+.ai-neon-input:focus-within {
+  border-color: transparent;
+  background:
+    linear-gradient(#090f1f, #090f1f) padding-box,
+    conic-gradient(
+      from var(--ai-angle),
+      #38bdf8,
+      #818cf8,
+      #e879f9,
+      #34d399,
+      #38bdf8
+    ) border-box;
+  animation: ai-border-spin 3s linear infinite;
+  box-shadow: 0 0 22px -6px rgba(56, 189, 248, 0.45);
+}
+
+.ai-neon-text {
+  background: linear-gradient(90deg, #ffffff, #38bdf8, #c084fc, #34d399, #ffffff);
+  background-size: 250% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ai-aurora-shift 4.5s ease infinite;
+}
+
+.ai-btn-neon {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #0284c7, #4f46e5, #7c3aed);
+  box-shadow: 0 0 20px -4px rgba(56, 189, 248, 0.5);
+}
+
+.ai-btn-neon::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 45%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: ai-beam-sweep 3.2s ease-in-out infinite;
+}
+
+.ai-msg-mine {
+  background: linear-gradient(135deg, #0284c7 0%, #4f46e5 65%, #6d28d9 100%);
+  box-shadow: 0 4px 18px -4px rgba(56, 189, 248, 0.35);
+}
+
+.ai-sonar-dot {
+  animation: ai-sonar 2s infinite;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.5);
+}
+
+html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+@supports not (height: 100dvh) { .h-dvh { height: 100vh; } }
+
+html, body, #root {
+  height: 100%;
+  min-height: 100dvh;
+  background-color: #020617;
+  overscroll-behavior-y: none;
+}
+.hg-safe-top {
+  padding-top: calc(0.65rem + env(safe-area-inset-top, 0px)) !important;
+}
+.hg-safe-bottom {
+  padding-bottom: calc(0.65rem + env(safe-area-inset-bottom, 0px)) !important;
+}

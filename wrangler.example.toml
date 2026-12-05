@@ -1,0 +1,35 @@
+name = "hgchat"
+main = "build/worker/shim.mjs"
+compatibility_date = "2025-01-01"
+
+[build]
+command = "cd worker && (command -v worker-build >/dev/null 2>&1 || cargo install worker-build) && worker-build --release"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+
+[triggers]
+crons = ["0 * * * *"]
+
+[[durable_objects.bindings]]
+name = "CHAT_ROOM"
+class_name = "ChatRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ChatRoom"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "hgchat-db"
+database_id = "YOUR_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "hgchat-media"
+
+[vars]
+FIREBASE_PROJECT_ID = "your-firebase-project-id"
+OWNER_EMAIL = "admin@example.com"
+ALLOWED_ORIGIN = "https://your-worker.workers.dev"
