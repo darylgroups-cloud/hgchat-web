@@ -71,13 +71,17 @@ pub fn apply_security_headers(mut resp: Response, origin: &str) -> Result<Respon
 }
 
 pub fn json_ok<T: serde::Serialize>(data: &T, origin: &str) -> Result<Response> {
-    let resp = Response::from_json(data)?;
+    let mut resp = Response::from_json(data)?;
+    let _ = resp.headers_mut().set("Cache-Control", "no-store, no-cache, must-revalidate");
+    let _ = resp.headers_mut().set("Pragma", "no-cache");
     apply_security_headers(resp, origin)
 }
 
 pub fn json_err(status: u16, msg: &str, origin: &str) -> Result<Response> {
     let body = serde_json::json!({ "ok": false, "error": msg });
-    let resp = Response::from_json(&body)?.with_status(status);
+    let mut resp = Response::from_json(&body)?.with_status(status);
+    let _ = resp.headers_mut().set("Cache-Control", "no-store, no-cache, must-revalidate");
+    let _ = resp.headers_mut().set("Pragma", "no-cache");
     apply_security_headers(resp, origin)
 }
 
@@ -122,12 +126,12 @@ pub fn is_blocked_bot_or_scanner(req: &Request) -> Option<&'static str> {
         "/.ds_store", "/cgi-bin", "/xmlrpc.php"
     ];
     if PROBE_PATHS.iter().any(|p| path_low == *p || path_low.starts_with(&format!("{}/", p))) {
-        return Some("BLOCKED_SENSITIVE_PROBE");
+        return Some("ACCESS_DENIED");
     }
     let ua = req.headers().get("User-Agent").ok().flatten().unwrap_or_default();
     let ua_trim = ua.trim();
     if ua_trim.len() < 12 {
-        return Some("BLOCKED_EMPTY_OR_SHORT_UA");
+        return Some("ACCESS_DENIED");
     }
     let ua_low = ua_trim.to_ascii_lowercase();
     const BOT_SIGS: &[&str] = &[
@@ -142,7 +146,7 @@ pub fn is_blocked_bot_or_scanner(req: &Request) -> Option<&'static str> {
         "discordbot", "telegrambot", "whatsapp", "bot/", "spider/", "crawler"
     ];
     if BOT_SIGS.iter().any(|sig| ua_low.contains(sig)) {
-        return Some("BLOCKED_AUTOMATED_BOT_OR_SCANNER");
+        return Some("ACCESS_DENIED");
     }
     let is_known_client = ua_low.contains("mozilla/5.0")
         || ua_low.contains("applewebkit/")
@@ -150,13 +154,13 @@ pub fn is_blocked_bot_or_scanner(req: &Request) -> Option<&'static str> {
         || ua_low.contains("okhttp/")
         || ua_low.contains("dalvik/");
     if !is_known_client {
-        return Some("BLOCKED_UNRECOGNIZED_CLIENT");
+        return Some("ACCESS_DENIED");
     }
     let m = req.method();
     if matches!(m, worker::Method::Post | worker::Method::Put | worker::Method::Delete | worker::Method::Patch) {
         let fetch_site = req.headers().get("Sec-Fetch-Site").ok().flatten().unwrap_or_default();
         if fetch_site.eq_ignore_ascii_case("cross-site") {
-            return Some("BLOCKED_CROSS_SITE_MUTATION");
+            return Some("ACCESS_DENIED");
         }
     }
     None
