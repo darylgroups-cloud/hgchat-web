@@ -298,3 +298,35 @@ pub fn validate_message_security(content: &str) -> std::result::Result<(), Strin
     }
     Ok(())
 }
+
+
+thread_local! {
+    static HONEYPOT_BANS: std::cell::RefCell<std::collections::HashMap<String, u64>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+pub fn is_honeypot_trap_path(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    const TRAPS: &[&str] = &[
+        "/.env", "/.git/", "/.aws/", "/.ssh/", "/wp-admin", "/wp-login.php",
+        "/phpmyadmin", "/actuator", "/phpinfo.php", "/server-status", "/.ds_store"
+    ];
+    TRAPS.iter().any(|t| p == *t || p.starts_with(t))
+}
+
+pub fn ban_ip_honeypot(ip: &str) {
+    let until = worker::Date::now().as_millis() + 900_000;
+    HONEYPOT_BANS.with(|m| {
+        let mut map = m.borrow_mut();
+        if map.len() > 2048 {
+            let now = worker::Date::now().as_millis();
+            map.retain(|_, exp| *exp > now);
+        }
+        map.insert(ip.to_string(), until);
+    });
+}
+
+pub fn is_ip_honeypot_banned(ip: &str) -> bool {
+    let now = worker::Date::now().as_millis();
+    HONEYPOT_BANS.with(|m| m.borrow().get(ip).copied().unwrap_or(0) > now)
+}

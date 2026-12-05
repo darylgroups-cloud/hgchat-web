@@ -67,6 +67,29 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
         return apply_security_headers(resp, &origin);
     }
     let client_ip = req.headers().get("CF-Connecting-IP").ok().flatten().unwrap_or_else(|| "unknown".to_string());
+    if middleware::security::is_ip_honeypot_banned(&client_ip) {
+        return json_err(403, "ACCESS_DENIED", &origin);
+    }
+    if middleware::security::is_honeypot_trap_path(&req.path()) {
+        middleware::security::ban_ip_honeypot(&client_ip);
+        return json_err(403, "ACCESS_DENIED", &origin);
+    }
+    let is_ws = req.headers().get("Upgrade").ok().flatten().map(|v| v.eq_ignore_ascii_case("websocket")).unwrap_or(false);
+    if is_ws {
+        let req_origin = req.headers().get("Origin").ok().flatten().unwrap_or_default();
+        let ua = req.headers().get("User-Agent").ok().flatten().unwrap_or_default();
+        let valid_ws = req_origin == origin || req_origin == "https://hgchat.darylgroups.workers.dev" || ua.starts_with("HgChatClient/");
+        if !valid_ws {
+            return json_err(403, "ACCESS_DENIED", &origin);
+        }
+    }
+    if req.path().starts_with("/api/") {
+        if let Ok(Some(cl)) = req.headers().get("Content-Length") {
+            if cl.parse::<usize>().unwrap_or(0) > 262_144 {
+                return json_err(413, "PAYLOAD_TOO_LARGE", &origin);
+            }
+        }
+    }
     if let Some(bot_reason) = middleware::security::is_blocked_bot_or_scanner(&req) {
         let _ = middleware::security::check_rate_limit(&format!("bot_ban:{}", client_ip), 1, 300_000);
         return json_err(403, bot_reason, &origin);
