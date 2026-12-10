@@ -9,6 +9,7 @@ type HmacSha1 = Hmac<Sha1>;
 
 thread_local! {
     static RATE_BUCKETS: RefCell<HashMap<String, (i64, u32)>> = RefCell::new(HashMap::new());
+    static HONEYPOT_BANS: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
 }
 
 pub fn now_ms() -> i64 {
@@ -19,7 +20,7 @@ pub fn check_rate_limit(key: &str, max_hits: u32, window_ms: i64) -> bool {
     let now = now_ms();
     RATE_BUCKETS.with(|cell| {
         let mut map = cell.borrow_mut();
-        if map.len() > 2000 {
+        if map.len() > 4096 {
             map.retain(|_, (start, _)| now - *start < window_ms);
         }
         let entry = map.entry(key.to_string()).or_insert((now, 0));
@@ -210,6 +211,7 @@ pub fn validate_upload_security(file_name: &str, mime_type: &str) -> std::result
     }
     let ext = parts.last().unwrap().as_str();
     let allowed_mimes: &[&str] = match ext {
+        "enc" => &["application/octet-stream"],
         "jpg" | "jpeg" => &["image/jpeg"],
         "png" => &["image/png"],
         "webp" => &["image/webp"],
@@ -250,7 +252,9 @@ pub fn validate_upload_security(file_name: &str, mime_type: &str) -> std::result
 }
 
 pub fn validate_message_security(content: &str) -> std::result::Result<(), String> {
-    if content.is_empty() { return Ok(()); }
+    if content.is_empty() {
+        return Ok(());
+    }
     if has_invisible_or_bidi_unicode(content) {
         return Err("Tin nhan chua ky tu Unicode an hoac dao chieu bi chan".to_string());
     }
@@ -297,12 +301,6 @@ pub fn validate_message_security(content: &str) -> std::result::Result<(), Strin
         }
     }
     Ok(())
-}
-
-
-thread_local! {
-    static HONEYPOT_BANS: std::cell::RefCell<std::collections::HashMap<String, u64>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 pub fn is_honeypot_trap_path(path: &str) -> bool {

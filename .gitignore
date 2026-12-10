@@ -20,3 +20,9 @@ repomix*.xml
 .env*
 .env.local
 .env.production
+repomix-*
+repomix-output.*
+ENV_KEYS.txt
+*.bak
+*.tmp
+repomix-output*

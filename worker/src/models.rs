@@ -43,6 +43,12 @@ pub struct ChatRow {
     pub peer_user_id: String,
     #[serde(default)]
     pub peer_online: bool,
+    #[serde(default)]
+    pub last_message: String,
+    #[serde(default)]
+    pub last_msg_type: String,
+    #[serde(default)]
+    pub last_message_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,6 +93,7 @@ pub struct ChatMemberInfo {
 pub struct AuthContext {
     pub user: UserRow,
     pub device_id: String,
+    pub raw_device_id: String,
     pub requires_2fa: bool,
 }
 

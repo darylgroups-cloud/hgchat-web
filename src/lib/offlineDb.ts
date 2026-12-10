@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from "dexie";
 import type { ChatMessage, ChatRoomItem, ContactItem } from "../types/chat";
+import { decryptLocalText, encryptLocalText } from "./e2ee";
 
 export interface OfflineOutboxItem {
   local_id?: number;
@@ -31,6 +32,20 @@ class HgChatOfflineDatabase extends Dexie {
 }
 
 export const offlineDb = new HgChatOfflineDatabase();
+
+async function protectMessageForDisk(msg: ChatMessage): Promise<ChatMessage> {
+  return {
+    ...msg,
+    content: await encryptLocalText(msg.content),
+  };
+}
+
+async function restoreMessageFromDisk(msg: ChatMessage): Promise<ChatMessage> {
+  return {
+    ...msg,
+    content: await decryptLocalText(msg.content),
+  };
+}
 
 export async function requestPersistentStorage(): Promise<boolean> {
   try {
@@ -71,7 +86,8 @@ export async function cacheChats(list: ChatRoomItem[]): Promise<void> {
 export async function getCachedMessages(chatId: string): Promise<ChatMessage[]> {
   try {
     const rows = await offlineDb.messages.where("chat_id").equals(chatId).toArray();
-    return rows.sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
+    const restored = await Promise.all(rows.map(restoreMessageFromDisk));
+    return restored.sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
   } catch {
     return [];
   }
@@ -80,14 +96,15 @@ export async function getCachedMessages(chatId: string): Promise<ChatMessage[]> 
 export async function cacheMessages(chatId: string, list: ChatMessage[]): Promise<void> {
   if (!chatId || list.length === 0) return;
   try {
-    await offlineDb.messages.bulkPut(list);
+    const protectedList = await Promise.all(list.map(protectMessageForDisk));
+    await offlineDb.messages.bulkPut(protectedList);
   } catch {}
 }
 
 export async function upsertCachedMessage(msg: ChatMessage): Promise<void> {
   if (!msg?.id) return;
   try {
-    await offlineDb.messages.put(msg);
+    await offlineDb.messages.put(await protectMessageForDisk(msg));
   } catch {}
 }
 
@@ -136,9 +153,13 @@ export async function enqueueOfflineMessage(
   };
   let localId = Date.now();
   try {
-    const added = await offlineDb.outbox.add(item);
+    const protectedItem: Omit<OfflineOutboxItem, "local_id"> = {
+      ...item,
+      content: await encryptLocalText(item.content),
+    };
+    const added = await offlineDb.outbox.add(protectedItem);
     localId = Number(added);
-    await offlineDb.messages.put(optimisticMsg);
+    await offlineDb.messages.put(await protectMessageForDisk(optimisticMsg));
   } catch {}
   return {
     outboxItem: { ...item, local_id: localId },
@@ -148,7 +169,13 @@ export async function enqueueOfflineMessage(
 
 export async function getOutboxItems(): Promise<OfflineOutboxItem[]> {
   try {
-    return await offlineDb.outbox.orderBy("created_at").toArray();
+    const items = await offlineDb.outbox.orderBy("created_at").toArray();
+    return await Promise.all(
+      items.map(async (it) => ({
+        ...it,
+        content: await decryptLocalText(it.content),
+      }))
+    );
   } catch {
     return [];
   }
@@ -162,7 +189,6 @@ export async function removeOutboxItem(localId: number, tempMsgId?: string): Pro
     }
   } catch {}
 }
-
 
 export async function clearCachedChatData(chatId: string): Promise<void> {
   if (!chatId) return;

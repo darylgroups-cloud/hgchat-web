@@ -3,7 +3,48 @@ use chacha20poly1305::{
     ChaCha20Poly1305, Key, Nonce,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use x25519_dalek::{PublicKey, StaticSecret};
+
+fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut k0 = [0u8; 64];
+    if key.len() > 64 {
+        let digest = Sha256::digest(key);
+        k0[..32].copy_from_slice(&digest);
+    } else {
+        k0[..key.len()].copy_from_slice(key);
+    }
+    let mut inner = Vec::with_capacity(64 + data.len());
+    for b in &k0 {
+        inner.push(b ^ 0x36);
+    }
+    inner.extend_from_slice(data);
+    let inner_hash = Sha256::digest(&inner);
+
+    let mut outer = Vec::with_capacity(96);
+    for b in &k0 {
+        outer.push(b ^ 0x5c);
+    }
+    outer.extend_from_slice(&inner_hash);
+    let out_digest = Sha256::digest(&outer);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&out_digest);
+    out
+}
+
+fn derive_session_key_hkdf(shared_secret: &[u8; 32], init_salt: &[u8; 4], resp_salt: &[u8; 4]) -> [u8; 32] {
+    let mut salt = [0u8; 20];
+    salt[0..12].copy_from_slice(b"hg-proto-v1:");
+    salt[12..16].copy_from_slice(init_salt);
+    salt[16..20].copy_from_slice(resp_salt);
+    let prk = hmac_sha256(&salt, shared_secret);
+
+    let info = b"chacha20poly1305-session-key";
+    let mut expand_msg = Vec::with_capacity(info.len() + 1);
+    expand_msg.extend_from_slice(info);
+    expand_msg.push(0x01);
+    hmac_sha256(&prk, &expand_msg)
+}
 
 pub const MAGIC: [u8; 3] = [0x48, 0x47, 0x01];
 pub const HEADER_LEN: usize = 11;
@@ -62,7 +103,7 @@ impl HgCryptoState {
         self.peer_salt.copy_from_slice(&frame[43..47]);
         let secret = StaticSecret::from(self.secret_key);
         let shared = secret.diffie_hellman(&PublicKey::from(peer_pub));
-        self.shared_key = Some(*shared.as_bytes());
+        self.shared_key = Some(derive_session_key_hkdf(shared.as_bytes(), &self.peer_salt, &self.local_salt));
         self.rx_max_seq = 0;
         self.rx_window = 0;
 

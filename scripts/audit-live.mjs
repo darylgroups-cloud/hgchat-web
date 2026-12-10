@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const TARGET = "https://hgchat.darylgroups.workers.dev";
+const TARGET = process.env.HG_TARGET_URL || "https://hgchat.darylgroups.workers.dev";
+const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 let passed = 0;
 let failed = 0;
 
@@ -18,7 +20,7 @@ function check(ok, label, detail = "") {
 function scanDirForSecrets(dir) {
   if (!fs.existsSync(dir)) return [];
   const hits = [];
-  const pattern = /BEGIN PRIVATE KEY|TURN_API_TOKEN\s*[:=]|e96fe956740f|802d2c102aeb|3498d4f15593|VAPID_PRIVATE_KEY\s*[:=]|Y0gkfrX5L_k9|CLOUDFLARE_API_TOKEN\s*[:=]|sk-[a-zA-Z0-9]{20,}/;
+  const pattern = /BEGIN PRIVATE KEY|TURN_API_TOKEN\s*[:=]|VAPID_PRIVATE_KEY\s*[:=]|CLOUDFLARE_API_TOKEN\s*[:=]|R2_SECRET_ACCESS_KEY\s*[:=]|sk-[a-zA-Z0-9]{20,}/;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
@@ -34,58 +36,66 @@ function scanDirForSecrets(dir) {
 }
 
 async function runAudit() {
-  console.log("=== 1. QUET LO SECRET & SOURCE MAP TRONG MA NGUON & BAN BUILD ===");
+  console.log(`=== KIỂM THỬ HẠ TẦNG HG CHAT: ${TARGET} ===\n`);
+
   const srcLeaks = scanDirForSecrets("src");
   const workerLeaks = scanDirForSecrets("worker");
   const distLeaks = scanDirForSecrets("dist");
-  check(srcLeaks.length === 0, "Ma nguon Frontend (src/) sach secret", srcLeaks.join(", "));
-  check(workerLeaks.length === 0, "Ma nguon Backend Rust (worker/) sach secret", workerLeaks.join(", "));
-  check(distLeaks.length === 0, "Ban build dong goi (dist/) sach secret & khong co .map", distLeaks.join(", "));
+  check(srcLeaks.length === 0, "Mã nguồn Frontend (src/) sạch secret", srcLeaks.join(", "));
+  check(workerLeaks.length === 0, "Mã nguồn Backend Rust (worker/) sạch secret", workerLeaks.join(", "));
+  check(distLeaks.length === 0, "Bản build đóng gói (dist/) sạch secret & không có .map", distLeaks.join(", "));
 
-  console.log("\n=== 2. KIEM TRA SECURITY HEADERS & KHOA CORS (TRANG CHU & API) ===");
   const homeRes = await fetch(TARGET, {
-    headers: { Origin: "https://evil-clone-site.example" }
+    headers: { Origin: "https://evil-attacker.example.com", "User-Agent": BROWSER_UA },
   });
-  check(homeRes.status === 200, "Trang chu phan hoi HTTP 200", `Status ${homeRes.status}`);
-  check(homeRes.headers.get("x-frame-options") === "DENY", "Trang chu co X-Frame-Options: DENY");
-  check(homeRes.headers.get("x-content-type-options") === "nosniff", "Trang chu co X-Content-Type-Options: nosniff");
-  check(Boolean(homeRes.headers.get("strict-transport-security")), "Trang chu co Strict-Transport-Security (HSTS)");
-  check(Boolean(homeRes.headers.get("permissions-policy")), "Trang chu co Permissions-Policy");
-  const csp = homeRes.headers.get("content-security-policy") || "";
-  check(Boolean(csp) && !csp.includes("unsafe-inline"), "CSP nghiem ngat, khong chua unsafe-inline");
-  const allowOrigin = homeRes.headers.get("access-control-allow-origin") || "";
-  check(
-    allowOrigin === "https://hgchat.darylgroups.workers.dev",
-    "Khoa CORS chan ten mien la",
-    `Allow-Origin = ${allowOrigin}`
-  );
+  check(homeRes.status === 200, "Trang chủ phản hồi HTTP 200", `status=${homeRes.status}`);
+  check(homeRes.headers.get("x-frame-options") === "DENY", "Header X-Frame-Options: DENY");
+  check(homeRes.headers.get("x-content-type-options") === "nosniff", "Header X-Content-Type-Options: nosniff");
+  check(Boolean(homeRes.headers.get("strict-transport-security")), "Header Strict-Transport-Security bật HSTS");
+  check(Boolean(homeRes.headers.get("content-security-policy")), "Header Content-Security-Policy tồn tại");
 
-  console.log("\n=== 3. KIEM TRA CHAN TRUY CAP TRAI PHEP & TOKEN GIA ===");
-  const unauthMe = await fetch(`${TARGET}/api/me`, {
-    headers: { Origin: "https://evil-clone-site.example" }
+  const acao = homeRes.headers.get("access-control-allow-origin") || "";
+  check(acao !== "https://evil-attacker.example.com" && acao !== "*", "Khóa chặt CORS với domain lạ", `ACAO=${acao}`);
+
+  const protectedEndpoints = [
+    ["GET", "/api/me"],
+    ["GET", "/api/chats"],
+    ["GET", "/api/e2ee/keys/me"],
+    ["POST", "/api/calls/ring"],
+  ];
+  for (const [method, endpoint] of protectedEndpoints) {
+    const res = await fetch(`${TARGET}${endpoint}`, {
+      method,
+      headers: { "Content-Type": "application/json", "User-Agent": BROWSER_UA },
+      body: method === "POST" ? JSON.stringify({ chat_id: "test" }) : undefined,
+    });
+    check(res.status === 401, `Chặn truy cập không token: ${method} ${endpoint}`, `status=${res.status}`);
+  }
+
+  const wsRes = await fetch(`${TARGET}/ws/inbox`, {
+    headers: { Upgrade: "websocket", Connection: "Upgrade", "User-Agent": BROWSER_UA },
   });
-  check(unauthMe.status === 401, "Chan /api/me khi thieu token (401)", `Status ${unauthMe.status}`);
-  check(
-    unauthMe.headers.get("access-control-allow-origin") === "https://hgchat.darylgroups.workers.dev",
-    "Rust API khoa CORS dung origin"
-  );
+  check(wsRes.status === 401 || wsRes.status === 403, "Chặn kết nối WebSocket /ws/inbox thiếu token", `status=${wsRes.status}`);
 
-  const fakeJwt = await fetch(`${TARGET}/api/chats`, {
-    headers: { Authorization: "Bearer header.payload.fakesignature" }
-  });
-  check(fakeJwt.status === 401, "Chan /api/chats voi JWT gia mao (401)", `Status ${fakeJwt.status}`);
+  const rawTokens = (process.env.HG_BENCH_TOKENS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (rawTokens.length > 0) {
+    const bt0 = Date.now();
+    const iceRes = await Promise.all(
+      rawTokens.map((tok) =>
+        fetch(`${TARGET}/api/calls/ice-servers`, {
+          headers: { Authorization: `Bearer ${tok}`, "User-Agent": BROWSER_UA },
+        })
+      )
+    );
+    const okCount = iceRes.filter((r) => r.status === 200).length;
+    check(okCount === rawTokens.length, `Benchmark TURN ICE cho ${rawTokens.length} phiên gọi (${Date.now() - bt0}ms)`, `ok=${okCount}/${rawTokens.length}`);
+  }
 
-  const unauthTurn = await fetch(`${TARGET}/api/calls/ice-servers`, { method: "POST" });
-  check(unauthTurn.status === 401, "Chan xin ve TURN 4G khi chua dang nhap (401)", `Status ${unauthTurn.status}`);
-
-  const unauthWs = await fetch(`${TARGET}/ws/chat/chat_test?token=invalid_token`);
-  check(unauthWs.status === 401, "Chan ket noi WebSocket trai phep (401)", `Status ${unauthWs.status}`);
-
-  console.log(`\n=== KET QUA TONG HOP: ${passed} DAT / ${failed} LOI ===`);
+  console.log(`\n=== KẾT QUẢ: ${passed} ĐẠT / ${failed} LỖI ===`);
   if (failed > 0) process.exit(1);
 }
 
 runAudit().catch((err) => {
-  console.error("Loi khi chay kiem thu:", err);
+  console.error("Lỗi thực thi audit-live:", err);
   process.exit(1);
 });

@@ -66,14 +66,16 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
         let _ = resp.headers_mut().set("Content-Type", "text/plain; charset=utf-8");
         return apply_security_headers(resp, &origin);
     }
+
     let client_ip = req.headers().get("CF-Connecting-IP").ok().flatten().unwrap_or_else(|| "unknown".to_string());
     if middleware::security::is_ip_honeypot_banned(&client_ip) {
         return json_err(403, "ACCESS_DENIED", &origin);
     }
-    if middleware::security::is_honeypot_trap_path(&req.path()) {
+    if middleware::security::is_honeypot_trap_path(&path) {
         middleware::security::ban_ip_honeypot(&client_ip);
         return json_err(403, "ACCESS_DENIED", &origin);
     }
+
     let is_ws = req.headers().get("Upgrade").ok().flatten().map(|v| v.eq_ignore_ascii_case("websocket")).unwrap_or(false);
     if is_ws {
         let req_origin = req.headers().get("Origin").ok().flatten().unwrap_or_default();
@@ -83,67 +85,58 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
             return json_err(403, "ACCESS_DENIED", &origin);
         }
     }
-    if req.path().starts_with("/api/") {
+
+    if path.starts_with("/api/") {
         if let Ok(Some(cl)) = req.headers().get("Content-Length") {
             if cl.parse::<usize>().unwrap_or(0) > 262_144 {
                 return json_err(413, "PAYLOAD_TOO_LARGE", &origin);
             }
         }
     }
+
     if let Some(bot_reason) = middleware::security::is_blocked_bot_or_scanner(&req) {
         let _ = middleware::security::check_rate_limit(&format!("bot_ban:{}", client_ip), 1, 300_000);
         return json_err(403, bot_reason, &origin);
     }
+
     let is_write = matches!(req.method(), Method::Post | Method::Put | Method::Delete | Method::Patch);
-    if is_write && !middleware::security::check_rate_limit(&format!("ip_w:{}", client_ip), 60, 60_000) {
+    if is_write && !middleware::security::check_rate_limit(&format!("ip_w:{}", client_ip), 3000, 60_000) {
         return json_err(429, "Vuot gioi han tan suat ghi du lieu", &origin);
     }
-    if !middleware::security::check_rate_limit(&format!("ip_r:{}", client_ip), 240, 60_000) {
+    if !middleware::security::check_rate_limit(&format!("ip_r:{}", client_ip), 10000, 60_000) {
         return json_err(429, "Vuot gioi han tan suat truy cap", &origin);
     }
 
     if path == "/ws/inbox" {
         let url = req.url()?;
-        let token = url
+        let uid = url
             .query_pairs()
-            .find(|(k, _)| k == "token")
+            .find(|(k, _)| k == "uid")
             .map(|(_, v)| v.into_owned())
             .unwrap_or_default();
-        let project_id = env.var("FIREBASE_PROJECT_ID")?.to_string();
         let device_id = url
             .query_pairs()
             .find(|(k, _)| k == "device_id")
             .map(|(_, v)| v.into_owned())
             .unwrap_or_default();
-        let Ok((uid, _email, name, _pic)) = verify_firebase_token(&token, &project_id).await else {
-            return json_err(401, "Inbox token khong hop le", &origin);
-        };
-        if !device_id.is_empty() {
-            if let Ok(db) = env.d1("DB") {
-                if let Ok(stmt) = db.prepare("SELECT active_device_id FROM users WHERE id = ?1").bind(&[JsValue::from_str(&uid)]) {
-                    if let Ok(Some(row)) = stmt.first::<Value>(None).await {
-                        let active = row.get("active_device_id").and_then(|v| v.as_str()).unwrap_or_default();
-                        if !active.is_empty() && active != device_id {
-                            return json_err(401, "SESSION_KICKED", &origin);
-                        }
-                    }
-                }
-            }
+        if uid.trim().is_empty() {
+            return json_err(401, "Thieu uid cho phien inbox", &origin);
         }
 
         let mut forward_url = url.clone();
         forward_url
             .query_pairs_mut()
             .clear()
-            .append_pair("user_id", &uid)
-            .append_pair("display_name", &name)
+            .append_pair("user_id", uid.trim())
             .append_pair("device_id", &device_id)
+            .append_pair("is_inbox", "1")
+            .append_pair("auth_pending", "1")
             .append_pair("hide_online", "1");
         let mut init = RequestInit::new();
         init.with_method(Method::Get)
             .with_headers(req.headers().clone());
         let forward_req = Request::new_with_init(forward_url.as_str(), &init)?;
-        let inbox_room = format!("inbox:{}", uid);
+        let inbox_room = format!("inbox:{}", uid.trim());
         let ns = env.durable_object("CHAT_ROOM")?;
         let stub = ns.id_from_name(&inbox_room)?.get_stub()?;
         return stub.fetch_with_request(forward_req).await;
@@ -179,10 +172,21 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
             .await?
             .results::<MemberIdRow>()?;
 
+        let chat_type_str = db
+            .prepare("SELECT chat_type FROM chats WHERE id = ?1 LIMIT 1")
+            .bind(&[JsValue::from_str(&payload.chat_id)])?
+            .first::<Value>(None)
+            .await?
+            .and_then(|v| v.get("chat_type").and_then(|t| t.as_str()).map(|s| s.to_string()))
+            .unwrap_or_else(|| "direct".to_string());
+        let is_group_chat = chat_type_str != "direct";
+
         let outbound = serde_json::json!({
             "type": "inbox_event",
             "event": payload.event,
             "chat_id": payload.chat_id,
+            "chat_type": chat_type_str,
+            "is_group": if is_group_chat { "1" } else { "0" },
             "call_id": payload.call_id,
             "sender_id": uid,
             "sender_name": name,
@@ -200,43 +204,17 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
     }
 
     if let Some(chat_id) = path.strip_prefix("/ws/chat/") {
-        let url = req.url()?;
-        let token = url
-            .query_pairs()
-            .find(|(k, _)| k == "token")
-            .map(|(_, v)| v.into_owned())
-            .unwrap_or_default();
-        let project_id = env.var("FIREBASE_PROJECT_ID")?.to_string();
-        let Ok((uid, _email, name, _pic)) = verify_firebase_token(&token, &project_id).await else {
-            return json_err(401, "WebSocket token khong hop le", &origin);
-        };
-
-        let db = env.d1("DB")?;
-        let is_member = db
-            .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id = ?2")
-            .bind(&[JsValue::from_str(chat_id), JsValue::from_str(&uid)])?
-            .first::<Value>(None)
-            .await?
-            .is_some();
-        if !is_member {
-            return json_err(403, "Khong co quyen truy cap phong WebSocket", &origin);
+        if chat_id.trim().is_empty() {
+            return json_err(400, "Thieu chat_id", &origin);
         }
-
-        let hide_online = db
-            .prepare("SELECT hide_online_status FROM user_settings WHERE user_id = ?1")
-            .bind(&[JsValue::from_str(&uid)])?
-            .first::<Value>(None)
-            .await?
-            .and_then(|v| v.get("hide_online_status").and_then(|n| n.as_i64()))
-            .unwrap_or(0);
-
+        let url = req.url()?;
         let mut forward_url = url.clone();
         forward_url
             .query_pairs_mut()
             .clear()
-            .append_pair("user_id", &uid)
-            .append_pair("display_name", &name)
-            .append_pair("hide_online", if hide_online != 0 { "1" } else { "0" });
+            .append_pair("chat_id", chat_id)
+            .append_pair("is_inbox", "0")
+            .append_pair("auth_pending", "1");
         let mut init = RequestInit::new();
         init.with_method(Method::Get)
             .with_headers(req.headers().clone());
@@ -252,8 +230,17 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
             Err(err_msg) => json_err(401, &err_msg, &origin),
         };
     }
+
     let resp = env.get_binding::<Fetcher>("ASSETS")?.fetch_request(req).await?;
-    { let mut raw = resp; let st = raw.status_code(); let hdrs = raw.headers().clone(); let body = raw.bytes().await?; let mut fresh = Response::from_bytes(body)?.with_status(st); for (hk, hv) in hdrs.entries() { let _ = fresh.headers_mut().set(&hk, &hv); } apply_security_headers(fresh, &origin) }
+    let mut raw = resp;
+    let st = raw.status_code();
+    let hdrs = raw.headers().clone();
+    let body = raw.bytes().await?;
+    let mut fresh = Response::from_bytes(body)?.with_status(st);
+    for (hk, hv) in hdrs.entries() {
+        let _ = fresh.headers_mut().set(&hk, &hv);
+    }
+    apply_security_headers(fresh, &origin)
 }
 
 #[event(scheduled)]

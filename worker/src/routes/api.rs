@@ -131,6 +131,45 @@ struct MultipartOwnerRow {
     is_attached: i64,
 }
 
+#[derive(Debug, Deserialize)]
+struct UpsertIdentityKeyBody {
+    public_key: String,
+    #[serde(default)]
+    device_id: Option<String>,
+    #[serde(default)]
+    device_name: Option<String>,
+    #[serde(default)]
+    encrypted_private_key: Option<String>,
+    #[serde(default)]
+    key_salt: Option<String>,
+    #[serde(default)]
+    key_version: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct BatchPublicKeysBody {
+    user_ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RoomKeyEnvelopeItem {
+    user_id: String,
+    #[serde(default)]
+    device_id: String,
+    encrypted_room_key: String,
+    #[serde(default)]
+    key_version: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpsertRoomKeysBody {
+    envelopes: Vec<RoomKeyEnvelopeItem>,
+    #[serde(default)]
+    key_version: Option<i64>,
+    #[serde(default)]
+    rotate: Option<bool>,
+}
+
 fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
     let open = format!("<{}>", tag);
     let close = format!("</{}>", tag);
@@ -159,6 +198,9 @@ struct MediaMetaRow {
 }
 
 fn sanitize_file_name(name: &str) -> String {
+    if name.trim().to_ascii_lowercase().ends_with(".enc") {
+        return "encrypted.enc".to_string();
+    }
     let cleaned: String = name
         .chars()
         .map(|c| {
@@ -318,11 +360,12 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
     let method = req.method();
     let db = env.d1("DB")?;
     let now = now_ms();
+
     if path == "/api/session/claim" && method == Method::Post {
         return json_ok(&serde_json::json!({ "ok": true, "device_id": ctx.device_id }), origin);
     }
 
-    if !check_rate_limit(&format!("api:{}", ctx.user.id), 120, 60_000) {
+    if !check_rate_limit(&format!("api:{}", ctx.user.id), 180, 60_000) {
         return json_err(429, "Ban thao tac qua nhanh, vui long thu lai sau it phut", origin);
     }
 
@@ -336,13 +379,83 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         .run()
         .await;
 
+    if method == Method::Get && path == "/api/e2ee/keys/me" {
+        let row = db
+            .prepare("SELECT user_id, device_id, device_name, public_key, key_version, updated_at FROM e2ee_identity_keys WHERE user_id = ?1 AND device_id = ?2")
+            .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(&ctx.raw_device_id)])?
+            .first::<Value>(None)
+            .await?;
+        let device_keys = db
+            .prepare("SELECT ik.user_id, ik.device_id, ik.device_name, ik.public_key, ik.key_version, ik.updated_at FROM e2ee_identity_keys ik INNER JOIN devices d ON d.id = (ik.user_id || '_' || ik.device_id) WHERE ik.user_id = ?1 AND d.is_revoked = 0")
+            .bind(&[JsValue::from_str(&ctx.user.id)])?
+            .all()
+            .await?
+            .results::<Value>()?;
+        return json_ok(&serde_json::json!({ "ok": true, "bundle": row, "device_keys": device_keys }), origin);
+    }
+
+    if method == Method::Put && path == "/api/e2ee/keys/me" {
+        let Ok(body) = req.json::<UpsertIdentityKeyBody>().await else {
+            return json_err(400, "Du lieu khoa E2EE khong hop le", origin);
+        };
+        let pub_key = body.public_key.trim();
+        let target_dev = body
+            .device_id
+            .as_deref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&ctx.raw_device_id);
+        let dev_name = body
+            .device_name
+            .as_deref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Thiết bị HG CHAT");
+        let ver = body.key_version.unwrap_or(1).max(1);
+        if pub_key.is_empty() || pub_key.len() > 2048 || target_dev.len() > 128 {
+            return json_err(400, "Kich thuoc khoa E2EE khong hop le", origin);
+        }
+        db.prepare("INSERT INTO e2ee_identity_keys (user_id, device_id, device_name, public_key, key_version, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(user_id, device_id) DO UPDATE SET device_name = CASE WHEN excluded.device_name != '' THEN excluded.device_name ELSE e2ee_identity_keys.device_name END, public_key = excluded.public_key, key_version = excluded.key_version, updated_at = excluded.updated_at")
+            .bind(&[
+                JsValue::from_str(&ctx.user.id),
+                JsValue::from_str(target_dev),
+                JsValue::from_str(dev_name),
+                JsValue::from_str(pub_key),
+                JsValue::from_f64(ver as f64),
+                JsValue::from_f64(now as f64),
+            ])?
+            .run()
+            .await?;
+        return json_ok(&serde_json::json!({ "ok": true, "device_id": target_dev }), origin);
+    }
+
+    if method == Method::Post && path == "/api/e2ee/keys/batch" {
+        let Ok(body) = req.json::<BatchPublicKeysBody>().await else {
+            return json_err(400, "Danh sach user_ids khong hop le", origin);
+        };
+        let mut keys: Vec<Value> = Vec::new();
+        for raw_uid in body.user_ids.iter().take(100) {
+            let uid = raw_uid.trim();
+            if uid.is_empty() {
+                continue;
+            }
+            let dev_rows = db
+                .prepare("SELECT ik.user_id, ik.device_id, ik.device_name, ik.public_key, ik.key_version FROM e2ee_identity_keys ik INNER JOIN devices d ON d.id = (ik.user_id || '_' || ik.device_id) WHERE ik.user_id = ?1 AND d.is_revoked = 0")
+                .bind(&[JsValue::from_str(uid)])?
+                .all()
+                .await?
+                .results::<Value>()?;
+            keys.extend(dev_rows);
+        }
+        return json_ok(&serde_json::json!({ "ok": true, "keys": keys }), origin);
+    }
+
     if method == Method::Get && path == "/api/me" {
         let settings = db
             .prepare("SELECT * FROM user_settings WHERE user_id = ?1")
             .bind(&[JsValue::from_str(&ctx.user.id)])?
             .first::<UserSettingsRow>(None)
             .await?;
-        let _ = db.prepare("ALTER TABLE devices ADD COLUMN ip_info TEXT DEFAULT ''").run().await;
         let devices = db
             .prepare("SELECT id, user_id, device_name, is_2fa_verified, is_revoked, last_active, created_at, COALESCE(ip_info, '') AS ip_info FROM devices WHERE user_id = ?1 AND is_revoked = 0 ORDER BY last_active DESC")
             .bind(&[JsValue::from_str(&ctx.user.id)])?
@@ -399,12 +512,24 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
             return json_err(400, "Du lieu khong hop le", origin);
         };
         let user_prefix = format!("{}_", ctx.user.id);
-        let raw_curr_dev = ctx.device_id.strip_prefix(&user_prefix).unwrap_or(&ctx.device_id);
+        let raw_curr_dev = ctx.raw_device_id.as_str();
+        let mut rotated = false;
+
         if body.all_others.unwrap_or(false) {
             db.prepare("UPDATE devices SET is_revoked = 1 WHERE user_id = ?1 AND id != ?2")
                 .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(&ctx.device_id)])?
                 .run()
                 .await?;
+            let _ = db
+                .prepare("DELETE FROM e2ee_identity_keys WHERE user_id = ?1 AND device_id != ?2")
+                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(raw_curr_dev)])?
+                .run()
+                .await;
+            let _ = db
+                .prepare("DELETE FROM e2ee_room_keys WHERE user_id = ?1 AND device_id != ?2")
+                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(raw_curr_dev)])?
+                .run()
+                .await;
             let kick_payload = serde_json::json!({
                 "type": "session_kicked",
                 "active_device_id": raw_curr_dev,
@@ -412,18 +537,77 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
             })
             .to_string();
             crate::notify_user_inbox(env, &ctx.user.id, &kick_payload).await;
+            rotated = true;
         } else if let Some(target_dev) = body.device_id {
-            db.prepare("UPDATE devices SET is_revoked = 1 WHERE user_id = ?1 AND id = ?2")
-                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(&target_dev)])?
+            let raw_target = target_dev.strip_prefix(&user_prefix).unwrap_or(&target_dev);
+            let full_target = if target_dev.starts_with(&user_prefix) {
+                target_dev.clone()
+            } else {
+                format!("{}_{}", ctx.user.id, target_dev)
+            };
+            db.prepare("UPDATE devices SET is_revoked = 1 WHERE user_id = ?1 AND (id = ?2 OR id = ?3)")
+                .bind(&[
+                    JsValue::from_str(&ctx.user.id),
+                    JsValue::from_str(&full_target),
+                    JsValue::from_str(raw_target),
+                ])?
                 .run()
                 .await?;
+            let _ = db
+                .prepare("DELETE FROM e2ee_identity_keys WHERE user_id = ?1 AND device_id = ?2")
+                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(raw_target)])?
+                .run()
+                .await;
+            let _ = db
+                .prepare("DELETE FROM e2ee_room_keys WHERE user_id = ?1 AND device_id = ?2")
+                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(raw_target)])?
+                .run()
+                .await;
             let kick_payload = serde_json::json!({
                 "type": "session_kicked",
+                "revoked_device_id": raw_target,
                 "active_device_id": raw_curr_dev,
                 "ts": now
             })
             .to_string();
             crate::notify_user_inbox(env, &ctx.user.id, &kick_payload).await;
+            rotated = true;
+        }
+
+        if rotated {
+            let user_chats = db
+                .prepare("SELECT chat_id FROM chat_members WHERE user_id = ?1")
+                .bind(&[JsValue::from_str(&ctx.user.id)])?
+                .all()
+                .await?
+                .results::<Value>()?;
+            for row in user_chats {
+                if let Some(cid) = row.get("chat_id").and_then(|v| v.as_str()) {
+                    let _ = db
+                        .prepare("UPDATE chats SET current_key_version = COALESCE(current_key_version, 1) + 1 WHERE id = ?1")
+                        .bind(&[JsValue::from_str(cid)])?
+                        .run()
+                        .await;
+                    let members = db
+                        .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1")
+                        .bind(&[JsValue::from_str(cid)])?
+                        .all()
+                        .await?
+                        .results::<Value>()?;
+                    let rot_msg = serde_json::json!({
+                        "type": "e2ee_key_rotation",
+                        "chat_id": cid,
+                        "reason": "device_revoked",
+                        "ts": now
+                    })
+                    .to_string();
+                    for m in members {
+                        if let Some(uid) = m.get("user_id").and_then(|v| v.as_str()) {
+                            crate::notify_user_inbox(env, uid, &rot_msg).await;
+                        }
+                    }
+                }
+            }
         }
         return json_ok(&serde_json::json!({ "ok": true }), origin);
     }
@@ -432,35 +616,41 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         let Ok(body) = req.json::<UpdateSettingsBody>().await else {
             return json_err(400, "Du lieu cai dat khong hop le", origin);
         };
-        let display_name = body.display_name.unwrap_or_else(|| ctx.user.display_name.clone());
-        let mut username = body.username.unwrap_or_else(|| ctx.user.username.clone()).trim().to_lowercase();
-        if !username.starts_with('@') {
-            username = format!("@{}", username);
-        }
-        let bio = body.bio.unwrap_or_else(|| ctx.user.bio.clone()).chars().take(240).collect::<String>();
-        let raw_avatar = body.avatar_url.unwrap_or_else(|| ctx.user.avatar_url.clone()).trim().to_string();
-        let avatar_url = if raw_avatar.is_empty()
-            || ((raw_avatar.starts_with("/api/profile/avatar/") || raw_avatar.starts_with("https://")) && raw_avatar.len() <= 300)
-        {
-            raw_avatar
-        } else {
-            return json_err(400, "URL anh dai dien khong hop le", origin);
-        };
+        let has_profile_update = body.display_name.is_some()
+            || body.username.is_some()
+            || body.bio.is_some()
+            || body.avatar_url.is_some();
+        if has_profile_update {
+            let display_name = body.display_name.unwrap_or_else(|| ctx.user.display_name.clone());
+            let mut username = body.username.unwrap_or_else(|| ctx.user.username.clone()).trim().to_lowercase();
+            if !username.is_empty() && !username.starts_with('@') {
+                username = format!("@{}", username);
+            }
+            let bio = body.bio.unwrap_or_else(|| ctx.user.bio.clone()).chars().take(240).collect::<String>();
+            let raw_avatar = body.avatar_url.unwrap_or_else(|| ctx.user.avatar_url.clone()).trim().to_string();
+            let avatar_url = if raw_avatar.is_empty()
+                || ((raw_avatar.starts_with("/api/profile/avatar/") || raw_avatar.starts_with("https://")) && raw_avatar.len() <= 300)
+            {
+                raw_avatar
+            } else {
+                return json_err(400, "URL anh dai dien khong hop le", origin);
+            };
 
-        if db
-            .prepare("UPDATE users SET display_name = ?1, username = ?2, bio = ?3, avatar_url = ?4 WHERE id = ?5")
-            .bind(&[
-                JsValue::from_str(&display_name),
-                JsValue::from_str(&username),
-                JsValue::from_str(&bio),
-                JsValue::from_str(&avatar_url),
-                JsValue::from_str(&ctx.user.id),
-            ])?
-            .run()
-            .await
-            .is_err()
-        {
-            return json_err(409, "Username nay da co nguoi su dung", origin);
+            if db
+                .prepare("UPDATE users SET display_name = ?1, username = ?2, bio = ?3, avatar_url = ?4 WHERE id = ?5")
+                .bind(&[
+                    JsValue::from_str(&display_name),
+                    JsValue::from_str(&username),
+                    JsValue::from_str(&bio),
+                    JsValue::from_str(&avatar_url),
+                    JsValue::from_str(&ctx.user.id),
+                ])?
+                .run()
+                .await
+                .is_err()
+            {
+                return json_err(409, "Username nay da co nguoi su dung", origin);
+            }
         }
 
         let retention = sanitize_retention(body.default_retention_days.unwrap_or(29));
@@ -482,7 +672,6 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
 
         return json_ok(&serde_json::json!({ "ok": true }), origin);
     }
-
 
     if method == Method::Post && path == "/api/profile/avatar" {
         let bytes = req.bytes().await?;
@@ -551,6 +740,21 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         return json_ok(&serde_json::json!({ "ok": true, "users": rows }), origin);
     }
 
+    if method == Method::Get && path.starts_with("/api/users/") && !path.ends_with("/search") && !path.ends_with("/me") && !path.ends_with("/blocked") && !path.ends_with("/contacts") && !path.ends_with("/e2ee-key") {
+        let target_uid = path.trim_start_matches("/api/users/").trim();
+        if !target_uid.is_empty() && !target_uid.contains('/') {
+            let user_opt = db
+                .prepare("SELECT id, '' AS email, username, display_name, avatar_url, bio, last_seen, is_disabled, '' AS two_fa_secret, two_fa_enabled, created_at FROM users WHERE id = ?1 AND is_disabled = 0 LIMIT 1")
+                .bind(&[JsValue::from_str(target_uid)])?
+                .first::<UserRow>(None)
+                .await?;
+            let Some(u) = user_opt else {
+                return json_err(404, "Khong tim thay nguoi dung", origin);
+            };
+            return json_ok(&serde_json::json!({ "ok": true, "user": u }), origin);
+        }
+    }
+
     if method == Method::Get && path == "/api/chats" {
         let mut chats = db
             .prepare("SELECT c.* FROM chats c INNER JOIN chat_members m ON c.id = m.chat_id WHERE m.user_id = ?1 AND (m.cleared_at = 0 OR EXISTS (SELECT 1 FROM messages msg WHERE msg.chat_id = c.id AND msg.created_at > m.cleared_at AND (msg.expires_at = 0 OR msg.expires_at > ?2))) ORDER BY COALESCE((SELECT MAX(created_at) FROM messages WHERE chat_id = c.id AND created_at > m.cleared_at), c.created_at) DESC")
@@ -572,6 +776,21 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
                 .and_then(|v| v.get("cnt").and_then(|n| n.as_i64()))
                 .unwrap_or(0);
             c.unread_count = unread;
+
+            if let Some(last_msg) = db
+                .prepare("SELECT content, msg_type, created_at FROM messages WHERE chat_id = ?1 AND (expires_at = 0 OR expires_at > ?2) AND created_at > COALESCE((SELECT cleared_at FROM chat_members WHERE chat_id = ?1 AND user_id = ?3), 0) ORDER BY created_at DESC LIMIT 1")
+                .bind(&[
+                    JsValue::from_str(&c.id),
+                    JsValue::from_f64(now as f64),
+                    JsValue::from_str(&ctx.user.id),
+                ])?
+                .first::<Value>(None)
+                .await?
+            {
+                c.last_message = last_msg.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                c.last_msg_type = last_msg.get("msg_type").and_then(|v| v.as_str()).unwrap_or("text").to_string();
+                c.last_message_at = last_msg.get("created_at").and_then(|v| v.as_i64()).unwrap_or(0);
+            }
 
             if c.chat_type == "direct" {
                 if let Some(peer) = db
@@ -667,6 +886,24 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
             .bind(&[JsValue::from_str(&c.id), JsValue::from_str(&ctx.user.id), JsValue::from_f64(now as f64)])?
             .run()
             .await?;
+        let existing_members = db
+            .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id != ?2")
+            .bind(&[JsValue::from_str(&c.id), JsValue::from_str(&ctx.user.id)])?
+            .all()
+            .await?
+            .results::<Value>()?;
+        let req_payload = serde_json::json!({
+            "type": "e2ee_key_request",
+            "chat_id": c.id,
+            "sender_id": ctx.user.id,
+            "ts": now
+        })
+        .to_string();
+        for m in existing_members {
+            if let Some(uid) = m.get("user_id").and_then(|v| v.as_str()) {
+                crate::notify_user_inbox(env, uid, &req_payload).await;
+            }
+        }
         return json_ok(&serde_json::json!({ "ok": true, "chat": c }), origin);
     }
 
@@ -683,6 +920,304 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         let Some(role) = member_role else {
             return json_err(403, "Ban khong thuoc cuoc tro chuyen nay", origin);
         };
+
+        if segs.len() == 1 && method == Method::Get {
+            let chat_opt = db
+                .prepare("SELECT * FROM chats WHERE id = ?1 LIMIT 1")
+                .bind(&[JsValue::from_str(chat_id)])?
+                .first::<ChatRow>(None)
+                .await?;
+            let Some(mut chat_row) = chat_opt else {
+                return json_err(404, "Khong tim thay cuoc tro chuyen", origin);
+            };
+            let members = db
+                .prepare("SELECT m.user_id, u.username, u.display_name, u.avatar_url, u.bio, u.last_seen, m.role, COALESCE(s.hide_online_status, 0) AS hide_online FROM chat_members m INNER JOIN users u ON m.user_id = u.id LEFT JOIN user_settings s ON u.id = s.user_id WHERE m.chat_id = ?1")
+                .bind(&[JsValue::from_str(chat_id)])?
+                .all()
+                .await?
+                .results::<Value>()?;
+            let mut peer_obj: Value = Value::Null;
+            if chat_row.chat_type == "direct" {
+                if let Some(p) = members.iter().find(|m| m.get("user_id").and_then(|v| v.as_str()) != Some(ctx.user.id.as_str())) {
+                    let pid = p.get("user_id").and_then(|v| v.as_str()).unwrap_or("");
+                    let pname = p.get("display_name").and_then(|v| v.as_str()).unwrap_or("");
+                    let last_seen = p.get("last_seen").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let hide = p.get("hide_online").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let online = hide == 0 && (now - last_seen) < 120_000;
+                    chat_row.peer_user_id = pid.to_string();
+                    if !pname.is_empty() {
+                        chat_row.title = pname.to_string();
+                    }
+                    chat_row.peer_online = online;
+                    peer_obj = serde_json::json!({
+                        "id": pid,
+                        "user_id": pid,
+                        "username": p.get("username").and_then(|v| v.as_str()).unwrap_or(""),
+                        "display_name": pname,
+                        "avatar_url": p.get("avatar_url").and_then(|v| v.as_str()).unwrap_or(""),
+                        "bio": p.get("bio").and_then(|v| v.as_str()).unwrap_or(""),
+                        "last_seen": last_seen,
+                        "online": online
+                    });
+                }
+            }
+            return json_ok(
+                &serde_json::json!({
+                    "ok": true,
+                    "chat": chat_row,
+                    "members": members,
+                    "peer": peer_obj,
+                    "user": peer_obj
+                }),
+                origin,
+            );
+        }
+
+        if segs.len() == 2 && segs[1] == "e2ee-key" && method == Method::Get {
+            let current_ver = db
+                .prepare("SELECT COALESCE(current_key_version, 1) AS ver FROM chats WHERE id = ?1 LIMIT 1")
+                .bind(&[JsValue::from_str(chat_id)])?
+                .first::<Value>(None)
+                .await?
+                .and_then(|v| v.get("ver").and_then(|n| n.as_i64()))
+                .unwrap_or(1)
+                .max(1);
+
+            let my_keys = db
+                .prepare("SELECT chat_id, user_id, device_id, key_version, encrypted_room_key, sender_id, sender_device_id, updated_at FROM e2ee_room_keys WHERE chat_id = ?1 AND user_id = ?2 AND device_id = ?3 ORDER BY key_version ASC")
+                .bind(&[
+                    JsValue::from_str(chat_id),
+                    JsValue::from_str(&ctx.user.id),
+                    JsValue::from_str(&ctx.raw_device_id),
+                ])?
+                .all()
+                .await?
+                .results::<Value>()?;
+
+            let my_current_key = my_keys
+                .iter()
+                .find(|k| k.get("key_version").and_then(|v| v.as_i64()) == Some(current_ver))
+                .cloned();
+
+            let missing_devices = db
+                .prepare("SELECT m.user_id, ik.device_id, ik.device_name, ik.public_key, ik.key_version FROM chat_members m INNER JOIN e2ee_identity_keys ik ON m.user_id = ik.user_id INNER JOIN devices d ON d.id = (ik.user_id || '_' || ik.device_id) LEFT JOIN e2ee_room_keys r ON r.chat_id = m.chat_id AND r.user_id = m.user_id AND r.device_id = ik.device_id AND r.key_version = ?2 WHERE m.chat_id = ?1 AND d.is_revoked = 0 AND r.device_id IS NULL")
+                .bind(&[JsValue::from_str(chat_id), JsValue::from_f64(current_ver as f64)])?
+                .all()
+                .await?
+                .results::<Value>()?;
+
+            let all_members = db
+                .prepare("SELECT m.user_id, ik.device_id, ik.device_name, ik.public_key, ik.key_version FROM chat_members m INNER JOIN e2ee_identity_keys ik ON m.user_id = ik.user_id INNER JOIN devices d ON d.id = (ik.user_id || '_' || ik.device_id) WHERE m.chat_id = ?1 AND d.is_revoked = 0")
+                .bind(&[JsValue::from_str(chat_id)])?
+                .all()
+                .await?
+                .results::<Value>()?;
+
+            let existing_holders = db
+                .prepare("SELECT DISTINCT user_id FROM e2ee_room_keys WHERE chat_id = ?1 AND key_version = ?2 LIMIT 12")
+                .bind(&[JsValue::from_str(chat_id), JsValue::from_f64(current_ver as f64)])?
+                .all()
+                .await?
+                .results::<Value>()?;
+            let has_existing_room_key = !existing_holders.is_empty();
+            if my_current_key.is_none() && has_existing_room_key {
+                let req_payload = serde_json::json!({
+                    "type": "e2ee_key_request",
+                    "chat_id": chat_id,
+                    "sender_id": ctx.user.id,
+                    "ts": now
+                })
+                .to_string();
+                for h in &existing_holders {
+                    if let Some(uid) = h.get("user_id").and_then(|v| v.as_str()) {
+                        crate::notify_user_inbox(env, uid, &req_payload).await;
+                    }
+                }
+            }
+            return json_ok(
+                &serde_json::json!({
+                    "ok": true,
+                    "current_key_version": current_ver,
+                    "has_existing_room_key": has_existing_room_key,
+                    "key": my_current_key,
+                    "room_key": my_current_key,
+                    "keys": my_keys,
+                    "missing_devices": missing_devices,
+                    "missing_members": missing_devices,
+                    "members": all_members
+                }),
+                origin,
+            );
+        }
+
+        if segs.len() == 2 && segs[1] == "e2ee-key" && method == Method::Post {
+            let Ok(body) = req.json::<UpsertRoomKeysBody>().await else {
+                return json_err(400, "Du lieu khoa phong khong hop le", origin);
+            };
+            if body.envelopes.is_empty() || body.envelopes.len() > 500 {
+                return json_err(400, "So luong phong bi khoa khong hop le", origin);
+            }
+            let current_ver = db
+                .prepare("SELECT COALESCE(current_key_version, 1) AS ver FROM chats WHERE id = ?1 LIMIT 1")
+                .bind(&[JsValue::from_str(chat_id)])?
+                .first::<Value>(None)
+                .await?
+                .and_then(|v| v.get("ver").and_then(|n| n.as_i64()))
+                .unwrap_or(1)
+                .max(1);
+            let wants_rotate = body.rotate.unwrap_or(false);
+            let mut default_ver = body.key_version.unwrap_or(current_ver).max(1);
+            let caller_has_current = db
+                .prepare("SELECT 1 FROM e2ee_room_keys WHERE chat_id = ?1 AND user_id = ?2 AND device_id = ?3 AND key_version = ?4 LIMIT 1")
+                .bind(&[
+                    JsValue::from_str(chat_id),
+                    JsValue::from_str(&ctx.user.id),
+                    JsValue::from_str(&ctx.raw_device_id),
+                    JsValue::from_f64(current_ver as f64),
+                ])?
+                .first::<Value>(None)
+                .await?
+                .is_some();
+
+            let mut did_rotate = false;
+            if wants_rotate && caller_has_current {
+                let next_ver = current_ver + 1;
+                let _ = db
+                    .prepare("UPDATE chats SET current_key_version = ?1 WHERE id = ?2 AND COALESCE(current_key_version, 1) = ?3")
+                    .bind(&[
+                        JsValue::from_f64(next_ver as f64),
+                        JsValue::from_str(chat_id),
+                        JsValue::from_f64(current_ver as f64),
+                    ])?
+                    .run()
+                    .await;
+                default_ver = next_ver;
+                did_rotate = true;
+            }
+
+            let existing_cnt = db
+                .prepare("SELECT COUNT(*) AS cnt FROM e2ee_room_keys WHERE chat_id = ?1 AND key_version = ?2")
+                .bind(&[JsValue::from_str(chat_id), JsValue::from_f64(default_ver as f64)])?
+                .first::<Value>(None)
+                .await?
+                .and_then(|v| v.get("cnt").and_then(|n| n.as_i64()))
+                .unwrap_or(0);
+            let caller_has_key = db
+                .prepare("SELECT 1 FROM e2ee_room_keys WHERE chat_id = ?1 AND user_id = ?2 AND device_id = ?3 AND key_version = ?4 LIMIT 1")
+                .bind(&[
+                    JsValue::from_str(chat_id),
+                    JsValue::from_str(&ctx.user.id),
+                    JsValue::from_str(&ctx.raw_device_id),
+                    JsValue::from_f64(default_ver as f64),
+                ])?
+                .first::<Value>(None)
+                .await?
+                .is_some();
+
+            if existing_cnt > 0 && !caller_has_key && !did_rotate {
+                let canonical_my_key = db
+                    .prepare("SELECT chat_id, user_id, device_id, key_version, encrypted_room_key, sender_id, sender_device_id, updated_at FROM e2ee_room_keys WHERE chat_id = ?1 AND user_id = ?2 AND device_id = ?3 AND key_version = ?4 LIMIT 1")
+                    .bind(&[
+                        JsValue::from_str(chat_id),
+                        JsValue::from_str(&ctx.user.id),
+                        JsValue::from_str(&ctx.raw_device_id),
+                        JsValue::from_f64(default_ver as f64),
+                    ])?
+                    .first::<Value>(None)
+                    .await
+                    .unwrap_or(None);
+                return json_ok(&serde_json::json!({
+                    "ok": canonical_my_key.is_some(),
+                    "pending_existing_key": canonical_my_key.is_none(),
+                    "key": canonical_my_key,
+                    "current_key_version": current_ver
+                }), origin);
+            }
+
+            for env_item in &body.envelopes {
+                let target_uid = env_item.user_id.trim();
+                let wrapped = env_item.encrypted_room_key.trim();
+                let item_ver = env_item.key_version.unwrap_or(default_ver).max(1);
+                if target_uid.is_empty() || wrapped.is_empty() || wrapped.len() > 4096 {
+                    continue;
+                }
+                let target_in_chat = db
+                    .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id = ?2 LIMIT 1")
+                    .bind(&[JsValue::from_str(chat_id), JsValue::from_str(target_uid)])?
+                    .first::<Value>(None)
+                    .await?
+                    .is_some();
+                if !target_in_chat {
+                    continue;
+                }
+
+                let target_dev = if !env_item.device_id.trim().is_empty() {
+                    env_item.device_id.trim().to_string()
+                } else {
+                    db.prepare("SELECT device_id FROM e2ee_identity_keys WHERE user_id = ?1 ORDER BY updated_at DESC LIMIT 1")
+                        .bind(&[JsValue::from_str(target_uid)])?
+                        .first::<Value>(None)
+                        .await?
+                        .and_then(|v| v.get("device_id").and_then(|s| s.as_str()).map(|s| s.to_string()))
+                        .unwrap_or_default()
+                };
+                if target_dev.is_empty() {
+                    continue;
+                }
+
+                let sql = "INSERT INTO e2ee_room_keys (chat_id, user_id, device_id, key_version, encrypted_room_key, sender_id, sender_device_id, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(chat_id, user_id, device_id, key_version) DO NOTHING";
+                let _ = db
+                    .prepare(sql)
+                    .bind(&[
+                        JsValue::from_str(chat_id),
+                        JsValue::from_str(target_uid),
+                        JsValue::from_str(&target_dev),
+                        JsValue::from_f64(item_ver as f64),
+                        JsValue::from_str(wrapped),
+                        JsValue::from_str(&ctx.user.id),
+                        JsValue::from_str(&ctx.raw_device_id),
+                        JsValue::from_f64(now as f64),
+                    ])?
+                    .run()
+                    .await?;
+            }
+            let canonical_my_key = db
+                .prepare("SELECT chat_id, user_id, device_id, key_version, encrypted_room_key, sender_id, sender_device_id, updated_at FROM e2ee_room_keys WHERE chat_id = ?1 AND user_id = ?2 AND device_id = ?3 AND key_version = ?4 LIMIT 1")
+                .bind(&[
+                    JsValue::from_str(chat_id),
+                    JsValue::from_str(&ctx.user.id),
+                    JsValue::from_str(&ctx.raw_device_id),
+                    JsValue::from_f64(default_ver as f64),
+                ])?
+                .first::<Value>(None)
+                .await
+                .unwrap_or(None);
+            let final_ver = if did_rotate { default_ver } else { current_ver };
+            if did_rotate {
+                let members = db
+                    .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1")
+                    .bind(&[JsValue::from_str(chat_id)])?
+                    .all()
+                    .await?
+                    .results::<Value>()?;
+                let rot_msg = serde_json::json!({
+                    "type": "e2ee_key_rotation",
+                    "chat_id": chat_id,
+                    "reason": "ratchet_epoch",
+                    "key_version": final_ver,
+                    "ts": now
+                })
+                .to_string();
+                for m in members {
+                    if let Some(uid) = m.get("user_id").and_then(|v| v.as_str()) {
+                        if uid != ctx.user.id {
+                            crate::notify_user_inbox(env, uid, &rot_msg).await;
+                        }
+                    }
+                }
+            }
+            return json_ok(&serde_json::json!({ "ok": true, "key": canonical_my_key, "current_key_version": final_ver }), origin);
+        }
 
         if segs.len() == 2 && segs[1] == "members" && method == Method::Get {
             let members = db
@@ -711,6 +1246,35 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
                 .bind(&[JsValue::from_str(chat_id), JsValue::from_str(&ctx.user.id)])?
                 .run()
                 .await?;
+            let _ = db
+                .prepare("DELETE FROM e2ee_room_keys WHERE chat_id = ?1 AND user_id = ?2")
+                .bind(&[JsValue::from_str(chat_id), JsValue::from_str(&ctx.user.id)])?
+                .run()
+                .await;
+            let _ = db
+                .prepare("UPDATE chats SET current_key_version = COALESCE(current_key_version, 1) + 1 WHERE id = ?1")
+                .bind(&[JsValue::from_str(chat_id)])?
+                .run()
+                .await;
+            let rem_members = db
+                .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1")
+                .bind(&[JsValue::from_str(chat_id)])?
+                .all()
+                .await?
+                .results::<Value>()?;
+            let rot_payload = serde_json::json!({
+                "type": "e2ee_key_rotation",
+                "chat_id": chat_id,
+                "reason": "member_left",
+                "left_user_id": ctx.user.id,
+                "ts": now
+            })
+            .to_string();
+            for m in rem_members {
+                if let Some(uid) = m.get("user_id").and_then(|v| v.as_str()) {
+                    crate::notify_user_inbox(env, uid, &rot_payload).await;
+                }
+            }
             return json_ok(&serde_json::json!({ "ok": true }), origin);
         }
 
@@ -791,7 +1355,7 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         }
 
         if segs.len() == 2 && segs[1] == "messages" && method == Method::Post {
-            if !check_rate_limit(&format!("msg:{}", ctx.user.id), 45, 60_000) {
+            if !check_rate_limit(&format!("msg:{}", ctx.user.id), 60, 60_000) {
                 return json_err(429, "Gui tin nhan qua nhanh, vui long cham lai", origin);
             }
             let chat = db
@@ -829,9 +1393,6 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
             let eff_days = sanitize_retention(chat.retention_days);
             let expires_at = now + eff_days * 86_400_000;
 
-            if !check_rate_limit(&format!("msg_u:{}", ctx.user.id), 35, 60_000) {
-                return json_err(429, "Ban gui tin nhan qua nhanh, vui long cho it giay", origin);
-            }
             if let Err(reason) = validate_message_security(&body.content) {
                 return json_err(400, &reason, origin);
             }
@@ -897,12 +1458,21 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
                 if let Ok(others) = other_rows.results::<Value>() {
                     let preview = if msg_type == "image" {
                         "Đã gửi một hình ảnh".to_string()
+                    } else if msg_type == "video" {
+                        "Đã gửi một video".to_string()
                     } else if msg_type == "audio" {
                         "Đã gửi tin nhắn thoại".to_string()
                     } else if msg_type == "location" {
                         "Đã chia sẻ vị trí GPS".to_string()
                     } else if msg_type == "file" {
-                        format!("Đã gửi tệp: {}", body.content)
+                        "Đã gửi một tệp đính kèm".to_string()
+                    } else if body.content.starts_with("hg_e2ee:v1:")
+                        || body.content.starts_with("hg_e2ee:v2:") || body.content.starts_with("hg_e2ee:v3:")
+                        || body.content.starts_with("e2ee:v1:")
+                        || body.content.starts_with("hg_e2ee_file:v1:")
+                        || body.content.starts_with("hg_e2ee_file:v2:")
+                    {
+                        "Tin nhắn được mã hóa đầu cuối".to_string()
                     } else {
                         body.content.chars().take(90).collect::<String>()
                     };
@@ -946,6 +1516,9 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
             let trimmed = body.content.trim();
             if trimmed.is_empty() {
                 return json_err(400, "Tin nhan khong duoc de trong", origin);
+            }
+            if let Err(reason) = validate_message_security(trimmed) {
+                return json_err(400, &reason, origin);
             }
             db.prepare("UPDATE messages SET content = ?1, edited_at = ?2 WHERE id = ?3 AND sender_id = ?4")
                 .bind(&[
@@ -1090,7 +1663,14 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
             return json_err(403, "Chi Admin kenh moi duoc gui tep", origin);
         }
 
+        let is_enc = body.file_name.trim().to_ascii_lowercase().ends_with(".enc");
         let safe_name = sanitize_file_name(&body.file_name);
+        let stored_name = if is_enc { "encrypted.enc".to_string() } else { body.file_name.clone() };
+        let mime_clean = if is_enc || body.mime_type.trim().is_empty() {
+            "application/octet-stream"
+        } else {
+            body.mime_type.trim()
+        };
         let media_key = format!("chats/{}/{}_{}", body.chat_id, gen_id("obj"), safe_name);
         let eff_days = sanitize_retention(chat.retention_days);
         let expires_at = now + eff_days * 86_400_000;
@@ -1101,11 +1681,6 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         };
 
         let hdrs = Headers::new();
-        let mime_clean = if body.mime_type.trim().is_empty() {
-            "application/octet-stream"
-        } else {
-            body.mime_type.trim()
-        };
         let _ = hdrs.set("Content-Type", mime_clean);
         let mut init = RequestInit::new();
         init.with_method(Method::Post).with_headers(hdrs);
@@ -1114,14 +1689,13 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         let status = r2_resp.status_code();
         let xml_txt = r2_resp.text().await.unwrap_or_default();
         if !(200..300).contains(&status) {
-            worker::console_error!("[R2 MPU Init] status={} body={}", status, xml_txt);
             return json_err(502, "Khong the khoi tao phien tai len R2 Multipart", origin);
         }
         let Some(upload_id) = extract_xml_tag(&xml_txt, "UploadId") else {
             return json_err(502, "Phan hoi R2 thieu UploadId", origin);
         };
 
-        let part_size: i64 = 6_291_456; // 6MB (>= 5MB R2 min part size)
+        let part_size: i64 = 6_291_456;
         let total_parts = ((body.size_bytes + part_size - 1) / part_size) as u32;
 
         db.prepare("INSERT INTO media_files (media_key, chat_id, uploader_id, file_name, mime_type, size_bytes, is_attached, expires_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8)")
@@ -1129,7 +1703,7 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
                 JsValue::from_str(&media_key),
                 JsValue::from_str(&body.chat_id),
                 JsValue::from_str(&ctx.user.id),
-                JsValue::from_str(&body.file_name),
+                JsValue::from_str(&stored_name),
                 JsValue::from_str(mime_clean),
                 JsValue::from_f64(body.size_bytes as f64),
                 JsValue::from_f64(expires_at as f64),
@@ -1249,7 +1823,6 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         let status = r2_resp.status_code();
         let xml_txt = r2_resp.text().await.unwrap_or_default();
         if !(200..300).contains(&status) || xml_txt.contains("<Error>") {
-            worker::console_error!("[R2 MPU Complete] status={} body={}", status, xml_txt);
             return json_err(502, "Ghep tep tren R2 that bai", origin);
         }
 
@@ -1340,7 +1913,14 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
             return json_err(403, "Chi Admin kenh moi duoc gui tep", origin);
         }
 
+        let is_enc = body.file_name.trim().to_ascii_lowercase().ends_with(".enc");
         let safe_name = sanitize_file_name(&body.file_name);
+        let stored_name = if is_enc { "encrypted.enc".to_string() } else { body.file_name.clone() };
+        let stored_mime = if is_enc || body.mime_type.trim().is_empty() {
+            "application/octet-stream".to_string()
+        } else {
+            body.mime_type.clone()
+        };
         let media_key = format!("chats/{}/{}_{}", body.chat_id, gen_id("obj"), safe_name);
         let eff_days = sanitize_retention(chat.retention_days);
         let expires_at = now + eff_days * 86_400_000;
@@ -1355,8 +1935,8 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
                 JsValue::from_str(&media_key),
                 JsValue::from_str(&body.chat_id),
                 JsValue::from_str(&ctx.user.id),
-                JsValue::from_str(&body.file_name),
-                JsValue::from_str(&body.mime_type),
+                JsValue::from_str(&stored_name),
+                JsValue::from_str(&stored_mime),
                 JsValue::from_f64(body.size_bytes as f64),
                 JsValue::from_f64(expires_at as f64),
                 JsValue::from_f64(now as f64),
@@ -1426,7 +2006,7 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
     }
 
     if method == Method::Post && path == "/api/calls/ice-servers" {
-        if !check_rate_limit(&format!("turn:{}", ctx.user.id), 8, 60_000) {
+        if !check_rate_limit(&format!("turn:{}", ctx.user.id), 12, 60_000) {
             return json_err(429, "Yeu cau may chu cuoc goi qua nhanh, vui long cho giay lat", origin);
         }
         if let (Ok(turn_id), Ok(turn_token)) = (env.secret("TURN_KEY_ID"), env.secret("TURN_API_TOKEN")) {
@@ -1455,7 +2035,7 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
                             }
                             if !servers.is_empty() {
                                 servers.retain(|s| !s.to_string().contains("google.com"));
-                                servers.insert(0, serde_json::json!({ "urls": ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:53"] }));
+                                servers.insert(0, serde_json::json!({ "urls": "stun:stun.cloudflare.com:3478" }));
                                 return json_ok(&serde_json::json!({ "ok": true, "rtc": { "iceServers": servers } }), origin);
                             }
                         }
@@ -1600,7 +2180,7 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         }
 
         let reverse_pending = db
-            .prepare("SELECT status FROM contacts WHERE owner_id = ?1 AND contact_user_id = ?2  LIMIT 1")
+            .prepare("SELECT status FROM contacts WHERE owner_id = ?1 AND contact_user_id = ?2 LIMIT 1")
             .bind(&[JsValue::from_str(&target_user_id), JsValue::from_str(&ctx.user.id)])?
             .first::<Value>(None)
             .await?
@@ -1683,7 +2263,7 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
             return json_err(400, "Du lieu xac nhan ket ban loi", origin);
         };
         let pending = db
-            .prepare("SELECT status FROM contacts WHERE owner_id = ?1 AND contact_user_id = ?2  LIMIT 1")
+            .prepare("SELECT status FROM contacts WHERE owner_id = ?1 AND contact_user_id = ?2 LIMIT 1")
             .bind(&[JsValue::from_str(&body.requester_id), JsValue::from_str(&ctx.user.id)])?
             .first::<Value>(None)
             .await?
@@ -1822,6 +2402,14 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         if !is_member {
             return json_err(403, "Ban khong thuoc cuoc tro chuyen nay", origin);
         }
+        let chat_type_str = db
+            .prepare("SELECT chat_type FROM chats WHERE id = ?1 LIMIT 1")
+            .bind(&[JsValue::from_str(&body.chat_id)])?
+            .first::<Value>(None)
+            .await?
+            .and_then(|v| v.get("chat_type").and_then(|t| t.as_str()).map(|s| s.to_string()))
+            .unwrap_or_else(|| "direct".to_string());
+        let is_group_chat = chat_type_str != "direct";
         let is_video = body.video.unwrap_or(false);
         let is_missed = body.missed.unwrap_or(false);
         let is_declined = body.declined.unwrap_or(false);
@@ -1830,11 +2418,15 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         let reason_str = if is_busy { "busy" } else if is_declined { "declined" } else if is_missed { "missed" } else { "ended" };
 
         let mut is_new_call_record = true;
-        if is_busy || is_declined || is_missed || is_ended {
+        let is_single_member_group_reject =
+            is_group_chat && (is_busy || is_declined) && !is_missed && !is_ended;
+
+        if (is_busy || is_declined || is_missed || is_ended) && !is_single_member_group_reject {
             let hangup_evt = serde_json::json!({
                 "type": if is_busy { "webrtc_busy" } else { "webrtc_hangup" },
                 "reason": reason_str,
                 "chat_id": body.chat_id,
+                "is_group": if is_group_chat { "1" } else { "0" },
                 "call_id": body.call_id,
                 "sender_id": ctx.user.id,
                 "sender_name": ctx.user.display_name,
@@ -1942,6 +2534,8 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
                                 "type": "inbox_event",
                                 "event": if is_busy { "call_busy" } else if is_declined { "call_declined" } else { "call_ended" },
                                 "chat_id": body.chat_id,
+                                "chat_type": chat_type_str,
+                                "is_group": if is_group_chat { "1" } else { "0" },
                                 "call_id": body.call_id,
                                 "sender_id": ctx.user.id,
                                 "sender_name": ctx.user.display_name,
@@ -1950,16 +2544,20 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
                             .to_string();
                             crate::notify_user_inbox(env, uid, &inbox_evt).await;
 
-                            let cancel_payload = serde_json::json!({
-                                "title": "HG CHAT",
-                                "body": "Cuộc gọi đã kết thúc",
-                                "chatId": body.chat_id,
-                                "callId": body.call_id,
-                                "tag": format!("hgcall-{}", body.chat_id),
-                                "kind": "call_ended",
-                                "video": is_video
-                            });
-                            let _ = crate::push::send_push_to_user(env, uid, &cancel_payload).await;
+                            if !is_single_member_group_reject {
+                                let cancel_payload = serde_json::json!({
+                                    "title": "HG CHAT",
+                                    "body": "Cuộc gọi đã kết thúc",
+                                    "chatId": body.chat_id,
+                                    "callId": body.call_id,
+                                    "chat_type": chat_type_str,
+                                    "is_group": if is_group_chat { "1" } else { "0" },
+                                    "tag": format!("hgcall-{}", body.chat_id),
+                                    "kind": "call_ended",
+                                    "video": is_video
+                                });
+                                let _ = crate::push::send_push_to_user(env, uid, &cancel_payload).await;
+                            }
                         }
                         if is_missed && is_new_call_record {
                             let payload = serde_json::json!({
@@ -1967,6 +2565,8 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
                                 "body": if is_video { "Bạn có cuộc gọi Video nhỡ trên HG CHAT" } else { "Bạn có cuộc gọi Thoại nhỡ trên HG CHAT" },
                                 "chatId": body.chat_id,
                                 "callId": body.call_id,
+                                "chat_type": chat_type_str,
+                                "is_group": if is_group_chat { "1" } else { "0" },
                                 "tag": format!("hgmissed-{}", body.chat_id),
                                 "kind": "missed_call",
                                 "video": is_video,
@@ -1983,6 +2583,8 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
                                 "body": if is_video { "Đang gọi Video qua HG CHAT..." } else { "Đang gọi Thoại qua HG CHAT..." },
                                 "chatId": body.chat_id,
                                 "callId": body.call_id,
+                                "chat_type": chat_type_str,
+                                "is_group": if is_group_chat { "1" } else { "0" },
                                 "tag": format!("hgcall-{}", body.chat_id),
                                 "kind": "call",
                                 "video": is_video,
@@ -1996,6 +2598,159 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
             }
         }
         return json_ok(&serde_json::json!({ "ok": true }), origin);
+    }
+
+
+#[derive(Deserialize)]
+struct SfuSessionReq {
+    chat_id: String,
+    #[serde(default)]
+    session_description: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct SfuTracksReq {
+    session_id: String,
+    #[serde(default)]
+    session_description: Option<Value>,
+    tracks: Value,
+}
+
+#[derive(Deserialize)]
+struct SfuRenegotiateReq {
+    session_id: String,
+    session_description: Value,
+}
+
+
+    if method == Method::Post && path == "/api/calls/sfu/session" {
+        if !check_rate_limit(&format!("sfu_sess:{}", ctx.user.id), 30, 60_000) {
+            return json_err(429, "Yeu cau SFU qua nhanh, vui long thu lai", origin);
+        }
+        let Ok(body) = req.json::<SfuSessionReq>().await else {
+            return json_err(400, "Du lieu tao phien SFU khong hop le", origin);
+        };
+        let is_member = db
+            .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id = ?2")
+            .bind(&[JsValue::from_str(&body.chat_id), JsValue::from_str(&ctx.user.id)])?
+            .first::<Value>(None)
+            .await?
+            .is_some();
+        if !is_member {
+            return json_err(403, "Ban khong thuoc phong goi nay", origin);
+        }
+        let (Ok(app_id_sec), Ok(app_token_sec)) = (env.secret("CALLS_APP_ID"), env.secret("CALLS_APP_TOKEN")) else {
+            return json_err(503, "Chua cau hinh CALLS_APP_ID / CALLS_APP_TOKEN", origin);
+        };
+        let app_id = app_id_sec.to_string();
+        let app_token = app_token_sec.to_string();
+        let url = format!("https://rtc.live.cloudflare.com/v1/apps/{}/sessions/new", app_id.trim());
+        let payload_str = if let Some(desc) = body.session_description {
+            serde_json::json!({ "sessionDescription": desc }).to_string()
+        } else {
+            "{}".to_string()
+        };
+        let hdrs = Headers::new();
+        let _ = hdrs.set("Authorization", &format!("Bearer {}", app_token.trim()));
+        let _ = hdrs.set("Content-Type", "application/json");
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post)
+            .with_headers(hdrs)
+            .with_body(Some(JsValue::from_str(&payload_str)));
+        let cf_req = Request::new_with_init(&url, &init)?;
+        let mut cf_resp = Fetch::Request(cf_req).send().await?;
+        let st = cf_resp.status_code();
+        let txt = cf_resp.text().await.unwrap_or_default();
+        if !(200..300).contains(&st) {
+            return json_err(502, &format!("Loi tao phien SFU ({}): {}", st, txt), origin);
+        }
+        let parsed: Value = serde_json::from_str(&txt).unwrap_or_else(|_| serde_json::json!({ "raw": txt }));
+        return json_ok(&parsed, origin);
+    }
+
+    if method == Method::Post && path == "/api/calls/sfu/tracks" {
+        if !check_rate_limit(&format!("sfu_trk:{}", ctx.user.id), 90, 60_000) {
+            return json_err(429, "Yeu cau luong SFU qua nhanh", origin);
+        }
+        let Ok(body) = req.json::<SfuTracksReq>().await else {
+            return json_err(400, "Du lieu tracks SFU khong hop le", origin);
+        };
+        if body.session_id.trim().is_empty() {
+            return json_err(400, "Thieu session_id SFU", origin);
+        }
+        let (Ok(app_id_sec), Ok(app_token_sec)) = (env.secret("CALLS_APP_ID"), env.secret("CALLS_APP_TOKEN")) else {
+            return json_err(503, "Chua cau hinh CALLS_APP_ID / CALLS_APP_TOKEN", origin);
+        };
+        let url = format!(
+            "https://rtc.live.cloudflare.com/v1/apps/{}/sessions/{}/tracks/new",
+            app_id_sec.to_string().trim(),
+            body.session_id.trim()
+        );
+        let payload_str = if let Some(desc) = body.session_description {
+            serde_json::json!({
+                "sessionDescription": desc,
+                "tracks": body.tracks
+            })
+            .to_string()
+        } else {
+            serde_json::json!({
+                "tracks": body.tracks
+            })
+            .to_string()
+        };
+        let hdrs = Headers::new();
+        let _ = hdrs.set("Authorization", &format!("Bearer {}", app_token_sec.to_string().trim()));
+        let _ = hdrs.set("Content-Type", "application/json");
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post)
+            .with_headers(hdrs)
+            .with_body(Some(JsValue::from_str(&payload_str)));
+        let cf_req = Request::new_with_init(&url, &init)?;
+        let mut cf_resp = Fetch::Request(cf_req).send().await?;
+        let st = cf_resp.status_code();
+        let txt = cf_resp.text().await.unwrap_or_default();
+        if !(200..300).contains(&st) {
+            return json_err(502, &format!("Loi dang ky tracks SFU ({}): {}", st, txt), origin);
+        }
+        let parsed: Value = serde_json::from_str(&txt).unwrap_or_else(|_| serde_json::json!({ "raw": txt }));
+        return json_ok(&parsed, origin);
+    }
+
+    if method == Method::Put && path == "/api/calls/sfu/renegotiate" {
+        let Ok(body) = req.json::<SfuRenegotiateReq>().await else {
+            return json_err(400, "Du lieu renegotiate SFU khong hop le", origin);
+        };
+        if body.session_id.trim().is_empty() {
+            return json_err(400, "Thieu session_id SFU", origin);
+        }
+        let (Ok(app_id_sec), Ok(app_token_sec)) = (env.secret("CALLS_APP_ID"), env.secret("CALLS_APP_TOKEN")) else {
+            return json_err(503, "Chua cau hinh CALLS_APP_ID / CALLS_APP_TOKEN", origin);
+        };
+        let url = format!(
+            "https://rtc.live.cloudflare.com/v1/apps/{}/sessions/{}/renegotiate",
+            app_id_sec.to_string().trim(),
+            body.session_id.trim()
+        );
+        let payload_str = serde_json::json!({
+            "sessionDescription": body.session_description
+        })
+        .to_string();
+        let hdrs = Headers::new();
+        let _ = hdrs.set("Authorization", &format!("Bearer {}", app_token_sec.to_string().trim()));
+        let _ = hdrs.set("Content-Type", "application/json");
+        let mut init = RequestInit::new();
+        init.with_method(Method::Put)
+            .with_headers(hdrs)
+            .with_body(Some(JsValue::from_str(&payload_str)));
+        let cf_req = Request::new_with_init(&url, &init)?;
+        let mut cf_resp = Fetch::Request(cf_req).send().await?;
+        let st = cf_resp.status_code();
+        let txt = cf_resp.text().await.unwrap_or_default();
+        if !(200..300).contains(&st) {
+            return json_err(502, &format!("Loi renegotiate SFU ({}): {}", st, txt), origin);
+        }
+        let parsed: Value = serde_json::from_str(&txt).unwrap_or_else(|_| serde_json::json!({ "raw": txt }));
+        return json_ok(&parsed, origin);
     }
 
     json_err(404, "Endpoint khong ton tai", origin)

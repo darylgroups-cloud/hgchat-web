@@ -113,13 +113,15 @@ export class HgWasmSession {
 export class HgProtoSocket {
   public ws: WebSocket;
   private session: HgWasmSession | null = null;
+  private authed = false;
   private outbox: Array<{ opcode: HgOpcode; payload: Record<string, unknown> }> = [];
   private pingTimer: number | null = null;
 
   constructor(
     url: string,
     onPacket: (pkt: any) => void,
-    onClose?: () => void
+    onClose?: () => void,
+    getAuthPayload?: () => Promise<Record<string, unknown> | null>
   ) {
     this.ws = new WebSocket(url);
     this.ws.binaryType = "arraybuffer";
@@ -130,44 +132,58 @@ export class HgProtoSocket {
         this.session = new HgWasmSession(wasm, true);
         this.ws.send(this.session.createHandshake());
       } else {
-        this.flushPlain();
+        this.ws.close(1011, "WASM crypto unavailable");
+        return;
       }
       this.pingTimer = window.setInterval(() => {
         this.send(HgOpcode.EPHEMERAL, { type: "ping" });
       }, 25000);
     };
 
-    this.ws.onmessage = (ev) => {
+    this.ws.onmessage = async (ev) => {
       if (typeof ev.data === "string") {
-        try {
-          onPacket(JSON.parse(ev.data));
-        } catch {}
         return;
       }
       if (!(ev.data instanceof ArrayBuffer) || !this.session) return;
       const frame = new Uint8Array(ev.data);
       if (frame.length >= 4 && frame[0] === 0x48 && frame[1] === 0x47 && frame[2] === 0x01 && frame[3] === HgOpcode.HANDSHAKE) {
         if (this.session.acceptHandshake(frame)) {
-          this.flushEncrypted();
+          if (getAuthPayload) {
+            const authObj = await getAuthPayload().catch(() => null);
+            if (!authObj || this.ws.readyState !== WebSocket.OPEN || !this.session?.ready) {
+              this.ws.close(4001, "Missing auth payload");
+              return;
+            }
+            const authBin = this.session.packJson(HgOpcode.MSG_BIN, authObj);
+            if (authBin) this.ws.send(authBin);
+          } else {
+            this.authed = true;
+            this.flushEncrypted();
+          }
         }
         return;
       }
       const unpacked = this.session.unpackJson(frame);
-      if (unpacked) {
-        onPacket(unpacked.data);
+      if (!unpacked) return;
+      if (unpacked.data?.type === "auth_ok") {
+        this.authed = true;
+        this.flushEncrypted();
+        return;
       }
+      onPacket(unpacked.data);
     };
 
     this.ws.onclose = () => {
       if (this.pingTimer) window.clearInterval(this.pingTimer);
       this.session?.close();
       this.session = null;
+      this.authed = false;
       onClose?.();
     };
   }
 
   private flushEncrypted(): void {
-    if (!this.session?.ready || this.ws.readyState !== WebSocket.OPEN) return;
+    if (!this.session?.ready || !this.authed || this.ws.readyState !== WebSocket.OPEN) return;
     while (this.outbox.length > 0) {
       const item = this.outbox.shift()!;
       const bin = this.session.packJson(item.opcode, item.payload);
@@ -175,24 +191,11 @@ export class HgProtoSocket {
     }
   }
 
-  private flushPlain(): void {
-    if (this.ws.readyState !== WebSocket.OPEN) return;
-    while (this.outbox.length > 0) {
-      const item = this.outbox.shift()!;
-      this.ws.send(JSON.stringify(item.payload));
-    }
-  }
-
   send(opcode: HgOpcode, payload: Record<string, unknown>): void {
-    if (this.ws.readyState === WebSocket.OPEN) {
-      if (this.session?.ready) {
-        const bin = this.session.packJson(opcode, payload);
-        if (bin) {
-          this.ws.send(bin);
-          return;
-        }
-      } else if (!this.session) {
-        this.ws.send(JSON.stringify(payload));
+    if (this.ws.readyState === WebSocket.OPEN && this.session?.ready && this.authed) {
+      const bin = this.session.packJson(opcode, payload);
+      if (bin) {
+        this.ws.send(bin);
         return;
       }
     }

@@ -1,4 +1,5 @@
-import { installInstantApiCache } from './lib/instantCache';
+import "./lib/theme";
+import { installInstantApiCache } from "./lib/instantCache";
 installInstantApiCache();
 import React from "react";
 import ReactDOM from "react-dom/client";

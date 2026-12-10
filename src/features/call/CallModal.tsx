@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "../../lib/api";
 import { getHgWasm, HgOpcode, HgWasmSession } from "../../lib/hgProto";
+import { CallStatsMonitor, CallRouteType } from "../../lib/callTelemetry";
 
 export interface CallSignalPacket {
   id: number;
@@ -53,6 +54,92 @@ function normalizeSdp(raw: unknown, fallbackType: "offer" | "answer"): RTCSessio
   return null;
 }
 
+const sfuLog = (stage: string, detail?: Record<string, unknown>) => {
+  const ts = new Date().toISOString().slice(11, 23);
+  if (detail) {
+    console.info(`[HG-SFU ${ts}] ${stage}`, detail);
+  } else {
+    console.info(`[HG-SFU ${ts}] ${stage}`);
+  }
+};
+
+interface SfuParticipantItem {
+  sessionId: string;
+  userName: string;
+  stream: MediaStream;
+  updatedAt?: number;
+}
+
+const SfuVideoTile: React.FC<{
+  participant: SfuParticipantItem;
+  fitMode: "contain" | "cover";
+}> = ({ participant, fitMode }) => {
+  const vRef = useRef<HTMLVideoElement | null>(null);
+  const aRef = useRef<HTMLAudioElement | null>(null);
+  const [, setTrackTick] = useState(0);
+  const hasVideo = participant.stream.getVideoTracks().some((t) => t.readyState === "live");
+
+  useEffect(() => {
+    const resumeTile = () => {
+      if (vRef.current && vRef.current.srcObject !== participant.stream) {
+        vRef.current.srcObject = participant.stream;
+      }
+      vRef.current?.play().catch(() => {});
+      if (aRef.current && aRef.current.srcObject !== participant.stream) {
+        aRef.current.srcObject = participant.stream;
+      }
+      aRef.current?.play().catch(() => {});
+      setTrackTick((n) => n + 1);
+    };
+    resumeTile();
+    for (const tr of participant.stream.getTracks()) {
+      tr.onunmute = resumeTile;
+      tr.onended = () => setTrackTick((n) => n + 1);
+    }
+    const onVis = () => {
+      if (document.visibilityState === "visible") resumeTile();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", resumeTile);
+    window.addEventListener("hg-resume-media", resumeTile);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", resumeTile);
+      window.removeEventListener("hg-resume-media", resumeTile);
+    };
+  }, [participant.stream, participant.updatedAt, hasVideo]);
+
+  const initial = (participant.userName || "T").trim().charAt(0).toUpperCase();
+
+  return (
+    <div className="relative w-full h-full min-h-[150px] rounded-2xl bg-[#121520] border border-white/[0.08] overflow-hidden flex items-center justify-center shadow-2xl">
+      <audio ref={aRef} autoPlay playsInline className="hidden" />
+      <video
+        ref={vRef}
+        autoPlay
+        playsInline
+        muted
+        className={`w-full h-full ${fitMode === "cover" ? "object-cover" : "object-contain"} ${hasVideo ? "opacity-100" : "hidden"}`}
+      />
+      {!hasVideo && (
+        <div className="flex flex-col items-center justify-center gap-2.5 p-3 text-center">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-indigo-500/25 to-blue-500/25 border border-indigo-400/35 flex items-center justify-center text-indigo-200 font-extrabold text-xl shadow-lg">
+            {initial}
+          </div>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] text-[11px] text-zinc-400">
+            <VideoOff className="w-3 h-3 text-amber-400" /> Chỉ thoại
+          </span>
+        </div>
+      )}
+      <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between pointer-events-none">
+        <span className="px-2.5 py-1 rounded-full bg-black/60 border border-white/[0.1] backdrop-blur-md text-[11px] font-semibold text-white truncate max-w-[85%]">
+          {participant.userName}
+        </span>
+      </div>
+    </div>
+  );
+};
+
 export const CallModal: React.FC<CallModalProps> = ({
   callId = "",
   chatId,
@@ -86,12 +173,46 @@ export const CallModal: React.FC<CallModalProps> = ({
   const p2pSessRef = useRef<HgWasmSession | null>(null);
   const iceRestartTimerRef = useRef<number | null>(null);
   const negotiatingRef = useRef(false);
+  const processedOfferUfragRef = useRef<string>("");
+  const lastAnswerSentAtRef = useRef<number>(0);
+  const lastIceFlushAtRef = useRef<number>(0);
   const peerReadyRef = useRef(false);
   const lastOfferSentAtRef = useRef(0);
   const offerResendIvRef = useRef<number | null>(null);
   const calleeReadyIvRef = useRef<number | null>(null);
   const wakeLockRef = useRef<{ release?: () => Promise<void> } | null>(null);
-  const prevStatsRef = useRef<{ ts: number; bytes: number; lost: number; recv: number } | null>(null);
+  const statsMonitorRef = useRef<CallStatsMonitor>(new CallStatsMonitor());
+  const [routeInfo, setRouteInfo] = useState<{ type: CallRouteType; rttMs: number | null }>({
+    type: "Đang dò",
+    rttMs: null,
+  });
+  const sfuSessionIdRef = useRef<string>("");
+  const sfuPcRef = useRef<RTCPeerConnection | null>(null);
+  const sfuPublishedTracksRef = useRef<Array<{ trackName: string; kind: "audio" | "video" }>>([]);
+  const sfuPulledKeysRef = useRef<Set<string>>(new Set());
+  const [sfuParticipants, setSfuParticipants] = useState<Array<{ sessionId: string; userName: string; stream: MediaStream }>>([]);
+  const sfuParticipantsCountRef = useRef<number>(0);
+  sfuParticipantsCountRef.current = sfuParticipants.length;
+  const [groupSfuMode, setGroupSfuMode] = useState<boolean>(false);
+  const groupSfuModeRef = useRef<boolean>(false);
+  const sfuNamesRef = useRef<Record<string, string>>({});
+  const sfuMidToPeerRef = useRef<Record<string, { sessionId: string; userName: string }>>({});
+  const sfuPullChainRef = useRef<Promise<void>>(Promise.resolve());
+  const sfuPendingPeersRef = useRef<Array<{ sessionId: string; userName: string; tracks: Array<{ trackName: string; kind?: string }> }>>([]);
+  useEffect(() => {
+    const onWsReopen = () => {
+      if (!closedRef.current && connectedRef.current && pcRef.current) {
+        const st = pcRef.current.iceConnectionState;
+        if (st !== "connected" && st !== "completed") {
+          window.setTimeout(() => {
+            (window as unknown as { __hgTriggerIceRestart?: () => void }).__hgTriggerIceRestart?.();
+          }, 350);
+        }
+      }
+    };
+    window.addEventListener("hg-ws-open", onWsReopen);
+    return () => window.removeEventListener("hg-ws-open", onWsReopen);
+  }, []);
 
   const sendSignalRef = useRef(sendSignal);
   const onCloseRef = useRef(onClose);
@@ -105,6 +226,7 @@ export const CallModal: React.FC<CallModalProps> = ({
   const lastOfferPktRef = useRef<Record<string, unknown> | null>(null);
   const localIceHistoryRef = useRef<unknown[]>([]);
   const [ringing, setRinging] = useState(isIncoming && !autoAnswer);
+  (window as unknown as { __hgCallAnswered?: boolean }).__hgCallAnswered = !(isIncoming && !autoAnswer);
   const [hasRemoteStream, setHasRemoteStream] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [status, setStatus] = useState<string>(
@@ -124,9 +246,6 @@ export const CallModal: React.FC<CallModalProps> = ({
   const [isAndroidPip, setIsAndroidPip] = useState<boolean>(() =>
     Boolean((window as unknown as { __HG_IS_PIP__?: boolean }).__HG_IS_PIP__)
   );
-  const canNativePip = Boolean(
-    (window as unknown as { HgAndroid?: { enterCallPip?: () => void } }).HgAndroid?.enterCallPip
-  );
 
   const stopRingtone = useCallback(() => {
     forceStopAllCallAudio();
@@ -135,6 +254,269 @@ export const CallModal: React.FC<CallModalProps> = ({
       ringTimerRef.current = null;
     }
   }, []);
+
+  const pullSfuPeerTracks = useCallback(
+    (remoteSessionId: string, remoteTracks: Array<{ trackName: string; kind?: string }>, remoteUserName?: string) => {
+      if (!remoteSessionId || remoteSessionId === sfuSessionIdRef.current) return;
+      const peerLabel = remoteUserName || sfuNamesRef.current[remoteSessionId] || "Thành viên nhóm";
+      sfuNamesRef.current[remoteSessionId] = peerLabel;
+
+      const validTracks = (remoteTracks || []).filter((t) => {
+        if (!t?.trackName) return false;
+        const key = `${remoteSessionId}:${t.trackName}`;
+        if (sfuPulledKeysRef.current.has(key)) return false;
+        sfuPulledKeysRef.current.add(key);
+        return true;
+      });
+      if (validTracks.length === 0) return;
+
+      sfuPullChainRef.current = sfuPullChainRef.current
+        .then(async () => {
+          const mySessionId = sfuSessionIdRef.current;
+          const sfuPc = sfuPcRef.current;
+          if (!mySessionId || !sfuPc || closedRef.current) return;
+
+          const beforeMids = new Set(
+            sfuPc.getTransceivers().map((tr) => tr.mid).filter((m): m is string => Boolean(m))
+          );
+
+          sfuLog("pull-peer-start", { from: remoteSessionId.slice(0, 8), peer: peerLabel, tracks: validTracks.map((t) => t.trackName) });
+          const pullRes = await apiFetch<{
+            sessionDescription?: RTCSessionDescriptionInit;
+            tracks?: Array<{ mid?: string; trackName?: string; sessionId?: string }>;
+          }>("/api/calls/sfu/tracks", {
+            method: "POST",
+            body: JSON.stringify({
+              session_id: mySessionId,
+              tracks: validTracks.map((t) => ({
+                location: "remote",
+                sessionId: remoteSessionId,
+                trackName: t.trackName,
+              })),
+            }),
+          });
+
+          if (Array.isArray(pullRes.tracks)) {
+            for (const rt of pullRes.tracks) {
+              if (rt?.mid) {
+                const sid = String(rt.sessionId || remoteSessionId);
+                sfuMidToPeerRef.current[String(rt.mid)] = {
+                  sessionId: sid,
+                  userName: sfuNamesRef.current[sid] || peerLabel,
+                };
+              }
+            }
+          }
+
+          if (pullRes.sessionDescription?.sdp && !closedRef.current) {
+            await sfuPc.setRemoteDescription(new RTCSessionDescription(pullRes.sessionDescription));
+            for (const tr of sfuPc.getTransceivers()) {
+              if (tr.mid && !beforeMids.has(tr.mid) && !sfuMidToPeerRef.current[tr.mid]) {
+                sfuMidToPeerRef.current[tr.mid] = { sessionId: remoteSessionId, userName: peerLabel };
+              }
+            }
+            const answer = await sfuPc.createAnswer();
+            await sfuPc.setLocalDescription(answer);
+            await apiFetch("/api/calls/sfu/renegotiate", {
+              method: "PUT",
+              body: JSON.stringify({
+                session_id: mySessionId,
+                session_description: { type: answer.type, sdp: answer.sdp },
+              }),
+            });
+          }
+        })
+        .then(() => sfuLog("pull-peer-connected", { from: remoteSessionId.slice(0, 8), peer: peerLabel }))
+        .catch((err) => sfuLog("pull-peer-error", { from: remoteSessionId.slice(0, 8), error: String(err) }));
+    },
+    []
+  );
+
+  const joinGroupCallViaSfu = useCallback(async (stream: MediaStream, iceServers: RTCIceServer[]) => {
+    const sessRes = await apiFetch<{
+      sessionId?: string;
+      sessionDescription?: RTCSessionDescriptionInit;
+    }>("/api/calls/sfu/session", {
+      method: "POST",
+      body: JSON.stringify({ chat_id: chatId }),
+    });
+    const sessionId = String(sessRes.sessionId || "").trim();
+    if (!sessionId) throw new Error("Khong tao duoc phien SFU");
+    sfuSessionIdRef.current = sessionId;
+    sfuLog("session-created", { chatId, session: sessionId.slice(0, 8), localTracks: stream.getTracks().map((t) => t.kind) });
+    groupSfuModeRef.current = true;
+    setGroupSfuMode(true);
+
+    const sfuPc = new RTCPeerConnection({
+      iceServers,
+      bundlePolicy: "max-bundle",
+      rtcpMuxPolicy: "require",
+    });
+    sfuPcRef.current = sfuPc;
+
+    sfuPc.ontrack = (ev) => {
+      const track = ev.track;
+      const mid = ev.transceiver?.mid ? String(ev.transceiver.mid) : "";
+      const mapped = mid ? sfuMidToPeerRef.current[mid] : undefined;
+      const peerSessId = mapped?.sessionId || ev.streams?.[0]?.id || track.id;
+      const peerName = mapped?.userName || sfuNamesRef.current[peerSessId] || "Thành viên nhóm";
+      sfuLog("ontrack", { kind: track.kind, peer: peerName, session: peerSessId.slice(0, 8) });
+
+      setHasRemoteStream(true);
+      connectedRef.current = true;
+      if (!connectedAtRef.current) connectedAtRef.current = Date.now();
+
+      setSfuParticipants((prev) => {
+        const idx = prev.findIndex((p) => p.sessionId === peerSessId);
+        if (idx >= 0) {
+          const oldTracks = prev[idx].stream.getTracks().filter((t) => t.id !== track.id && t.kind !== track.kind);
+          const mergedStream = new MediaStream([...oldTracks, track]);
+          const next = [...prev];
+          next[idx] = { ...next[idx], userName: peerName, stream: mergedStream, updatedAt: Date.now() } as SfuParticipantItem;
+          return next;
+        }
+        const initialStream = ev.streams?.[0] ? new MediaStream([...ev.streams[0].getTracks()]) : new MediaStream([track]);
+        if (!initialStream.getTracks().some((t) => t.id === track.id)) {
+          initialStream.addTrack(track);
+        }
+        return [...prev, { sessionId: peerSessId, userName: peerName, stream: initialStream, updatedAt: Date.now() } as SfuParticipantItem];
+      });
+    };
+
+    const localTransceivers = stream.getTracks().map((track) => ({
+      track,
+      transceiver: sfuPc.addTransceiver(track, { direction: "sendonly" }),
+    }));
+
+    if (localTransceivers.length > 0) {
+      const offer = await sfuPc.createOffer();
+      await sfuPc.setLocalDescription(offer);
+
+      const tracksToPush: Array<Record<string, unknown>> = localTransceivers.map(({ track, transceiver }, idx) => {
+        const trackName = `${sessionId}-${track.kind}`;
+        sfuPublishedTracksRef.current.push({ trackName, kind: track.kind as "audio" | "video" });
+        return {
+          location: "local",
+          mid: transceiver.mid ?? String(idx),
+          trackName,
+        };
+      });
+
+      const pushRes = await apiFetch<{
+        sessionDescription?: RTCSessionDescriptionInit;
+      }>("/api/calls/sfu/tracks", {
+        method: "POST",
+        body: JSON.stringify({
+          session_id: sessionId,
+          session_description: { type: offer.type, sdp: offer.sdp },
+          tracks: tracksToPush,
+        }),
+      });
+
+      sfuLog("tracks-pushed", { session: sessionId.slice(0, 8), count: tracksToPush.length });
+      if (pushRes.sessionDescription?.sdp) {
+        await sfuPc.setRemoteDescription(new RTCSessionDescription(pushRes.sessionDescription));
+      }
+    }
+
+    sendSignalRef.current({
+      type: "sfu_joined",
+      chat_id: chatId,
+      call_id: callId,
+      sfu_session_id: sessionId,
+      tracks: sfuPublishedTracksRef.current,
+    });
+    sendSignalRef.current({
+      type: "sfu_sync",
+      chat_id: chatId,
+      call_id: callId,
+    });
+    window.setTimeout(() => {
+      if (!closedRef.current && sfuSessionIdRef.current) {
+        sendSignalRef.current({
+          type: "sfu_joined",
+          chat_id: chatId,
+          call_id: callId,
+          sfu_session_id: sfuSessionIdRef.current,
+          tracks: sfuPublishedTracksRef.current,
+        });
+        sendSignalRef.current({
+          type: "sfu_sync",
+          chat_id: chatId,
+          call_id: callId,
+        });
+      }
+    }, 1500);
+
+    const queuedPeers = sfuPendingPeersRef.current.splice(0);
+    for (const peer of queuedPeers) {
+      pullSfuPeerTracks(peer.sessionId, peer.tracks, peer.userName);
+    }
+
+    stopRingback();
+    stopRingtone();
+    setRinging(false);
+    setStatus("Đang gọi nhóm (SFU)");
+  }, [callId, chatId, pullSfuPeerTracks, stopRingtone]);
+
+  useEffect(() => {
+    if (!groupSfuMode) return;
+    const tracker = new Map<string, { packets: number; bytes: number; lastSeenAt: number }>();
+    const iv = window.setInterval(async () => {
+      const sfuPc = sfuPcRef.current;
+      if (!sfuPc || closedRef.current) return;
+      try {
+        const stats = await sfuPc.getStats();
+        const now = Date.now();
+        const currentBySession = new Map<string, { packets: number; bytes: number }>();
+
+        stats.forEach((r) => {
+          if (r.type !== "inbound-rtp") return;
+          const mid = typeof r.mid === "string" ? r.mid : "";
+          const mapped = mid ? sfuMidToPeerRef.current[mid] : undefined;
+          const sessId = mapped?.sessionId || "";
+          if (!sessId) return;
+          const prev = currentBySession.get(sessId) || { packets: 0, bytes: 0 };
+          prev.packets += Number(r.packetsReceived || 0);
+          prev.bytes += Number(r.bytesReceived || 0);
+          currentBySession.set(sessId, prev);
+        });
+
+        const staleSessions: string[] = [];
+        currentBySession.forEach((cur, sessId) => {
+          const prev = tracker.get(sessId);
+          if (!prev || cur.packets > prev.packets || cur.bytes > prev.bytes) {
+            tracker.set(sessId, { packets: cur.packets, bytes: cur.bytes, lastSeenAt: now });
+          } else if (now - prev.lastSeenAt >= 25000) {
+            staleSessions.push(sessId);
+            tracker.delete(sessId);
+          }
+        });
+
+        if (staleSessions.length > 0) {
+          const staleSet = new Set(staleSessions);
+          for (const sessId of staleSessions) {
+            sfuLog("peer-offline-removed", { session: sessId.slice(0, 8) });
+            for (const key of Array.from(sfuPulledKeysRef.current)) {
+              if (key.startsWith(`${sessId}:`)) sfuPulledKeysRef.current.delete(key);
+            }
+          }
+          setSfuParticipants((prev) => {
+            const next = prev.filter((p) => !staleSet.has(p.sessionId));
+            if (prev.length > 0 && next.length === 0 && !closedRef.current) {
+              window.setTimeout(() => {
+                if (!closedRef.current && sfuParticipantsCountRef.current === 0) {
+                  handleHangupRef.current();
+                }
+              }, 600);
+            }
+            return next;
+          });
+        }
+      } catch {}
+    }, 1000);
+    return () => window.clearInterval(iv);
+  }, [groupSfuMode]);
 
   const startIncomingRingtone = useCallback(() => {
     stopRingtone();
@@ -179,7 +561,6 @@ export const CallModal: React.FC<CallModalProps> = ({
     }
   }, []);
 
-  
   const attachRemoteMedia = useCallback((stream: MediaStream | null, forceVideoRebind = false) => {
     if (!stream) return;
     const vTracks = stream.getVideoTracks().filter((t) => t.readyState !== "ended");
@@ -225,17 +606,17 @@ export const CallModal: React.FC<CallModalProps> = ({
         if (vidEl.paused) {
           vidEl.play().catch(() => {});
         }
+        vidEl.onloadeddata = () => {
+          setHasRemoteStream(true);
+          vidEl.play().catch(() => {});
+        };
         vTracks.forEach((track) => {
           track.onunmute = () => {
             setHasRemoteStream(true);
             const el = remoteVideoRef.current;
             if (!el) return;
-            const existing = el.srcObject as MediaStream | null;
-            const existingIds = existing ? existing.getVideoTracks().map((t) => t.id).join(",") : "";
-            if (existingIds !== nextVidIds) {
-              el.srcObject = new MediaStream(vTracks);
-            }
-            if (el.paused) el.play().catch(() => {});
+            el.srcObject = new MediaStream(vTracks);
+            el.play().catch(() => {});
           };
         });
       }
@@ -265,11 +646,14 @@ export const CallModal: React.FC<CallModalProps> = ({
         })
       );
     } catch {}
-  }, []);
+  }, [chatId, callId, stopOfferResend, stopCalleeReadyPing]);
 
   const sendWs = useCallback(
     (data: Record<string, unknown>) => {
       try {
+        if (callId && !data.call_id) {
+          data = { ...data, call_id: callId };
+        }
         if (data.type === "webrtc_offer") {
           lastOfferPktRef.current = { ...data };
         } else if (data.type === "webrtc_ice" && data.candidate) {
@@ -283,6 +667,27 @@ export const CallModal: React.FC<CallModalProps> = ({
     [chatId, callId]
   );
 
+  // Gửi lại toàn bộ ICE candidates (bao gồm host, srflx và relay/TURN) khi bên kia vừa sẵn sàng hoặc nhận Answer
+  const flushAllLocalIce = useCallback(
+    (force = false) => {
+      if (closedRef.current) return;
+      const nowTs = Date.now();
+      if (!force && nowTs - lastIceFlushAtRef.current < 650) return;
+      const rawPool =
+        localIcePoolRef.current.length > 0
+          ? localIcePoolRef.current
+          : (localIceHistoryRef.current as RTCIceCandidateInit[]);
+      if (rawPool.length === 0) return;
+      lastIceFlushAtRef.current = nowTs;
+      for (const cand of rawPool) {
+        if (cand) {
+          sendWs({ type: "webrtc_ice", candidate: cand });
+        }
+      }
+    },
+    [sendWs]
+  );
+
   // Dong bo ForegroundService giu luong cuoc goi & che do bong bong PiP tren Android
   useEffect(() => {
     const bridge = (window as unknown as {
@@ -292,14 +697,20 @@ export const CallModal: React.FC<CallModalProps> = ({
           video: boolean,
           chatId: string,
           callId: string,
-          peerName: string
+          peerName: string,
+          isGroup?: boolean
         ) => void;
       };
     }).HgAndroid;
 
     if (!ringing) {
+      const isGroupCall =
+        groupSfuMode ||
+        groupSfuModeRef.current ||
+        (typeof window !== "undefined" &&
+          new URLSearchParams(window.location.search).get("g") === "1");
       try {
-        bridge?.setCallForegroundState?.(true, video, chatId, callId || "", chatTitle);
+        bridge?.setCallForegroundState?.(true, video, chatId, callId || "", chatTitle, isGroupCall);
       } catch {}
     }
 
@@ -316,7 +727,7 @@ export const CallModal: React.FC<CallModalProps> = ({
     return () => {
       window.removeEventListener("hg-pip-mode", onPipChange);
     };
-  }, [ringing, video, chatId, callId, chatTitle]);
+  }, [ringing, video, chatId, callId, chatTitle, groupSfuMode]);
 
   const cleanup = useCallback(() => {
     stopRingtone();
@@ -325,18 +736,32 @@ export const CallModal: React.FC<CallModalProps> = ({
     fastDcRef.current = null;
     p2pSessRef.current?.close();
     p2pSessRef.current = null;
-    try { (window as unknown as { HgAndroid?: { setCallAudioMode?: (active: boolean, video: boolean) => void } }).HgAndroid?.setCallAudioMode?.(false, false);
-      (window as unknown as { HgAndroid?: { setCallForegroundState?: (a: boolean, v: boolean, c: string, id: string, n: string) => void } }).HgAndroid?.setCallForegroundState?.(false, false, chatId, callId || "", chatTitle); } catch {}
+    (window as unknown as { __hgCallAnswered?: boolean }).__hgCallAnswered = false;
+    try {
+      (window as unknown as { HgAndroid?: { setCallAudioMode?: (active: boolean, video: boolean) => void } }).HgAndroid?.setCallAudioMode?.(false, false);
+      (window as unknown as { HgAndroid?: { setCallForegroundState?: (a: boolean, v: boolean, c: string, id: string, n: string) => void } }).HgAndroid?.setCallForegroundState?.(false, false, chatId, callId || "", chatTitle);
+    } catch {}
     remoteMediaStreamRef.current = null;
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
+    localIcePoolRef.current = [];
+    localIceHistoryRef.current = [];
+    remoteIceQueueRef.current = [];
+    processedOfferUfragRef.current = "";
+    statsMonitorRef.current.reset();
+    setRouteInfo({ type: "Đang dò", rttMs: null });
+    try { sfuPcRef.current?.close(); } catch {}
+    sfuPcRef.current = null;
+    sfuMidToPeerRef.current = {};
+    sfuPulledKeysRef.current.clear();
+    sfuPendingPeersRef.current = [];
     pcRef.current?.close();
     pcRef.current = null;
     try {
       wakeLockRef.current?.release?.().catch(() => {});
       wakeLockRef.current = null;
     } catch {}
-  }, [stopRingtone, clearCallRingers]);
+  }, [stopRingtone, clearCallRingers, chatId, callId, chatTitle]);
 
   const endAndClose = useCallback(
     (reason?: string, notifyPeer = false, logCode: "CALL_ENDED" | "CALL_DECLINED" | "CALL_MISSED" | "CALL_BUSY" | "CALL_ERROR" = "CALL_ENDED") => {
@@ -354,16 +779,32 @@ export const CallModal: React.FC<CallModalProps> = ({
 
       playEndCallTone();
       if (notifyPeer) {
-        sendWs({
-          type: logCode === "CALL_DECLINED" ? "call_declined" : "webrtc_hangup",
-          reason: logCode.toLowerCase(),
-          duration_sec: durSec,
-        });
+        if (groupSfuModeRef.current) {
+          if (sfuSessionIdRef.current) {
+            sendWs({ type: "sfu_left", is_group: "1", sfu_session_id: sfuSessionIdRef.current });
+          }
+          if (sfuParticipantsCountRef.current === 0) {
+            sendWs({
+              type: "webrtc_hangup",
+              is_group: "1",
+              reason: logCode.toLowerCase(),
+              duration_sec: durSec,
+              cancel_all: true,
+            });
+          }
+        } else {
+          sendWs({
+            type: logCode === "CALL_DECLINED" ? "call_declined" : "webrtc_hangup",
+            reason: logCode.toLowerCase(),
+            duration_sec: durSec,
+            cancel_all: !isIncoming && !connectedRef.current,
+          });
+        }
       }
       cleanup();
       onCloseRef.current(fullReason);
     },
-    [cleanup, sendWs]
+    [cleanup, sendWs, isIncoming]
   );
 
   const sendP2pFast = (data: Record<string, unknown>) => {
@@ -387,13 +828,26 @@ export const CallModal: React.FC<CallModalProps> = ({
 
   const attachRemoteOfferAndAnswer = useCallback(
     async (pc: RTCPeerConnection, offer: RTCSessionDescriptionInit) => {
-      if (negotiatingRef.current || closedRef.current) return;
-      if (pc.remoteDescription && pc.remoteDescription.sdp === offer.sdp) {
-        if (pc.localDescription) {
+      if (closedRef.current) return;
+      const extractUfrag = (sdp?: string) => (sdp || "").match(/a=ice-ufrag:([^\r\n]+)/)?.[1]?.trim() || "";
+      const curUfrag = extractUfrag(pc.remoteDescription?.sdp);
+      const nextUfrag = extractUfrag(offer.sdp);
+
+      // Chặn trùng lặp Offer đồng bộ theo ice-ufrag (tránh nhảy have-remote-offer nhiều lần)
+      if (
+        (nextUfrag && (processedOfferUfragRef.current === nextUfrag || curUfrag === nextUfrag)) ||
+        (pc.remoteDescription && pc.remoteDescription.sdp === offer.sdp)
+      ) {
+        const nowTs = Date.now();
+        if (pc.localDescription && nowTs - lastAnswerSentAtRef.current > 800) {
+          lastAnswerSentAtRef.current = nowTs;
           sendWs({ type: "webrtc_answer", sdp: pc.localDescription });
         }
         return;
       }
+
+      if (negotiatingRef.current) return;
+
       if (pc.signalingState === "have-local-offer") {
         try {
           await pc.setLocalDescription({ type: "rollback" });
@@ -403,15 +857,25 @@ export const CallModal: React.FC<CallModalProps> = ({
       } else if (pc.signalingState !== "stable") {
         return;
       }
+
       negotiatingRef.current = true;
+      if (nextUfrag) {
+        processedOfferUfragRef.current = nextUfrag;
+      }
       try {
         setStatus("Đang kết nối...");
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
         await flushRemoteIce(pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
+        lastAnswerSentAtRef.current = Date.now();
         sendWs({ type: "webrtc_answer", sdp: answer });
+        // Báo Caller xả lại toàn bộ ICE candidates (bao gồm TURN) ngay khi Answer được tạo
+        sendWs({ type: "webrtc_need_ice" });
       } catch {
+        if (nextUfrag && processedOfferUfragRef.current === nextUfrag && !pc.remoteDescription) {
+          processedOfferUfragRef.current = "";
+        }
       } finally {
         negotiatingRef.current = false;
       }
@@ -447,23 +911,48 @@ export const CallModal: React.FC<CallModalProps> = ({
       } catch {}
 
       const acquireMedia = async (): Promise<MediaStream> => {
-        try {
-          return await navigator.mediaDevices.getUserMedia({
-            audio: true,
-            video: video ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } : false,
-          });
-        } catch {
-          if (video) {
-            try {
-              return await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
-            } catch {
-              const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-              setCamOn(false);
-              return audioOnly;
-            }
+        const tryGet = async (constraints: MediaStreamConstraints): Promise<MediaStream | null> => {
+          try {
+            if (!navigator.mediaDevices?.getUserMedia) return null;
+            return await navigator.mediaDevices.getUserMedia(constraints);
+          } catch {
+            return null;
           }
-          throw new Error("NO_MEDIA");
+        };
+
+        if (video) {
+          let stream = await tryGet({
+            audio: true,
+            video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+          });
+          if (!stream) {
+            await new Promise((r) => window.setTimeout(r, 320));
+            stream = await tryGet({ audio: true, video: true });
+          }
+          if (stream) return stream;
         }
+
+        let audioOnly = await tryGet({ audio: true, video: false });
+        if (!audioOnly) {
+          await new Promise((r) => window.setTimeout(r, 250));
+          audioOnly = await tryGet({ audio: true, video: false });
+        }
+        if (audioOnly) {
+          if (video) setCamOn(false);
+          return audioOnly;
+        }
+
+        if (video) {
+          const videoOnly = await tryGet({ audio: false, video: true });
+          if (videoOnly) {
+            setMicOn(false);
+            return videoOnly;
+          }
+        }
+
+        setMicOn(false);
+        setCamOn(false);
+        return new MediaStream();
       };
 
       const fetchIce = async (): Promise<RTCIceServer[]> => {
@@ -476,12 +965,43 @@ export const CallModal: React.FC<CallModalProps> = ({
             iceServers?: RTCIceServer | RTCIceServer[];
           }>("/api/calls/ice-servers", { method: "POST" });
           const rawIce = iceRes?.rtc?.iceServers ?? iceRes?.iceServers;
+          const seenStun = new Set<string>();
           const normalized: RTCIceServer[] = (Array.isArray(rawIce)
             ? rawIce
             : rawIce && typeof rawIce === "object" && "urls" in rawIce
             ? [rawIce]
             : []
-          ).filter((srv) => !JSON.stringify(srv.urls || "").includes("google.com"));
+          )
+            .map((srv) => {
+              const list = Array.isArray(srv.urls) ? srv.urls : [srv.urls];
+              const stunUrls: string[] = [];
+              const turnUrls: string[] = [];
+
+              for (const u of list) {
+                if (!u || u.includes("google.com") || u.endsWith(":53")) continue;
+                if (u.startsWith("stun:")) {
+                  // Chỉ giữ 1 STUN server để ưu tiên P2P srflx và tránh sinh trùng candidate
+                  if (seenStun.size === 0) {
+                    seenStun.add(u);
+                    stunUrls.push(u);
+                  }
+                } else if (u.startsWith("turn:") || u.startsWith("turns:")) {
+                  turnUrls.push(u);
+                }
+              }
+
+              // Chỉ giữ 2 endpoint TURN cốt lõi: UDP 3478 (nhanh nhất cho 4G) và TLS 443 (vượt tường lửa)
+              const preferredTurn = turnUrls.filter(
+                (u) =>
+                  (u.startsWith("turn:") && u.includes(":3478") && !u.includes("transport=tcp")) ||
+                  (u.startsWith("turns:") && u.includes(":443"))
+              );
+              const finalTurn = preferredTurn.length > 0 ? preferredTurn : turnUrls.slice(0, 2);
+              const cleaned = [...stunUrls, ...finalTurn];
+
+              return { ...srv, urls: cleaned.length === 1 ? cleaned[0] : cleaned };
+            })
+            .filter((srv) => (Array.isArray(srv.urls) ? srv.urls.length > 0 : Boolean(srv.urls)));
           if (normalized.length > 0) {
             servers = normalized;
           }
@@ -500,22 +1020,66 @@ export const CallModal: React.FC<CallModalProps> = ({
         return;
       }
 
+      localStreamRef.current = stream;
+      if (localVideoRef.current && stream.getVideoTracks().length > 0) {
+        localVideoRef.current.srcObject = stream;
+        void localVideoRef.current.play().catch(() => {});
+      }
+
+      const detectGroupChat = async (): Promise<boolean> => {
+        try {
+          if (new URLSearchParams(window.location.search).get("g") === "1") return true;
+        } catch {}
+        if (groupSfuModeRef.current || sfuPendingPeersRef.current.length > 0) return true;
+        try {
+          const memRes = await apiFetch<{ members?: unknown[]; data?: unknown[] } | unknown[]>(
+            `/api/chats/${encodeURIComponent(chatId)}/members`
+          );
+          const list = Array.isArray(memRes)
+            ? memRes
+            : Array.isArray(memRes?.members)
+            ? memRes.members
+            : Array.isArray(memRes?.data)
+            ? memRes.data
+            : [];
+          return list.length > 2;
+        } catch {
+          return false;
+        }
+      };
+
+      if (await detectGroupChat()) {
+        groupSfuModeRef.current = true;
+        setGroupSfuMode(true);
+        try {
+          await joinGroupCallViaSfu(stream, iceServers);
+          return;
+        } catch (sfuErr) {
+          console.warn("[HG-SFU] Fallback sang WebRTC truc tiep:", sfuErr);
+          try { sfuPcRef.current?.close(); } catch {}
+          sfuPcRef.current = null;
+          sfuSessionIdRef.current = "";
+          groupSfuModeRef.current = false;
+          setGroupSfuMode(false);
+        }
+      }
+
       const pc = new RTCPeerConnection({
         iceServers,
         iceTransportPolicy: "all",
-        iceCandidatePoolSize: 10,
+        iceCandidatePoolSize: 0,
         bundlePolicy: "max-bundle",
         rtcpMuxPolicy: "require",
       });
 
       const performIceRestartLoop = (attempt = 0) => {
-        if (closedRef.current || attempt > 14) return;
+        if (closedRef.current || attempt > 6) return;
         if (iceRestartTimerRef.current) {
           window.clearTimeout(iceRestartTimerRef.current);
           iceRestartTimerRef.current = null;
         }
         const curSt = pc.iceConnectionState;
-        if (attempt > 0 && (curSt === "connected" || curSt === "completed")) {
+        if (curSt === "connected" || curSt === "completed") {
           setReconnecting(false);
           setStatus("Đang trò chuyện");
           if (remoteMediaStreamRef.current) {
@@ -526,7 +1090,17 @@ export const CallModal: React.FC<CallModalProps> = ({
         setReconnecting(true);
         setStatus(connectedRef.current ? "Đang chuyển mạng, nối lại..." : "Đang thử kết nối lại...");
         (async () => {
-          if (!negotiatingRef.current && pc.signalingState === "stable") {
+          if (isIncoming) {
+            sendWs({ type: "webrtc_ice_restart" });
+            return;
+          }
+          if (!negotiatingRef.current) {
+              if (pc.signalingState === "have-local-offer") {
+                try { await pc.setLocalDescription({ type: "rollback" }); } catch {}
+              }
+              if (pc.signalingState !== "stable") return;
+              localIcePoolRef.current = [];
+              localIceHistoryRef.current = [];
             try {
               negotiatingRef.current = true;
               if (typeof pc.restartIce === "function") pc.restartIce();
@@ -542,9 +1116,14 @@ export const CallModal: React.FC<CallModalProps> = ({
         })();
         iceRestartTimerRef.current = window.setTimeout(() => {
           performIceRestartLoop(attempt + 1);
-        }, 2400);
+        }, 5000);
       };
 
+      (window as unknown as { __hgJoinGroupSfu?: () => Promise<void> }).__hgJoinGroupSfu = async () => {
+        if (!closedRef.current && localStreamRef.current) {
+          await joinGroupCallViaSfu(localStreamRef.current, iceServers);
+        }
+      };
       (window as unknown as { __hgTriggerIceRestart?: () => void }).__hgTriggerIceRestart = () => {
         if (closedRef.current) return;
         performIceRestartLoop(0);
@@ -593,9 +1172,11 @@ export const CallModal: React.FC<CallModalProps> = ({
           }
         } else if (st === "disconnected" || st === "failed") {
           if (iceRestartTimerRef.current) window.clearTimeout(iceRestartTimerRef.current);
-          const delayMs = st === "failed" ? 350 : 1100;
+          const delayMs = st === "failed" ? 1500 : 4500;
           iceRestartTimerRef.current = window.setTimeout(() => {
-            performIceRestartLoop(0);
+            if (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed") {
+              performIceRestartLoop(0);
+            }
           }, delayMs);
         } else if (st === "closed") {
           if (iceRestartTimerRef.current) window.clearTimeout(iceRestartTimerRef.current);
@@ -681,6 +1262,7 @@ export const CallModal: React.FC<CallModalProps> = ({
         setStatus("Đang trò chuyện");
       };
 
+      // Lưu toàn bộ ICE candidates (host, srflx, relay) và gửi ngay lập tức (không trì hoãn TURN)
       pc.onicecandidate = (ev) => {
         if (ev.candidate) {
           const candJson = ev.candidate.toJSON();
@@ -704,10 +1286,21 @@ export const CallModal: React.FC<CallModalProps> = ({
           await attachRemoteOfferAndAnswer(pc, pendingOfferRef.current);
         }
       }
-    } catch {
-      endAndClose("Không truy cập được Camera/Micro trên thiết bị", true, "CALL_ERROR");
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const hasAnyTrack = Boolean(localStreamRef.current && localStreamRef.current.getTracks().length > 0);
+      sfuLog("start-webrtc-error", { message: errMsg, groupSfu: groupSfuModeRef.current, hasAnyTrack });
+      endAndClose(
+        groupSfuModeRef.current
+          ? `Lỗi phòng nhóm SFU: ${errMsg}`
+          : hasAnyTrack
+          ? `Lỗi kết nối cuộc gọi: ${errMsg}`
+          : "Không truy cập được Camera/Micro trên thiết bị",
+        !isIncoming,
+        "CALL_ERROR"
+      );
     }
-  }, [attachRemoteOfferAndAnswer, clearCallRingers, endAndClose, isIncoming, sendWs, stopRingtone, video]);
+  }, [attachRemoteMedia, attachRemoteOfferAndAnswer, chatId, clearCallRingers, endAndClose, isIncoming, joinGroupCallViaSfu, sendWs, stopRingtone, video]);
 
   useEffect(() => {
     if (ringing || !hasRemoteStream || !remoteMediaStreamRef.current) return;
@@ -752,9 +1345,8 @@ export const CallModal: React.FC<CallModalProps> = ({
       const v = remoteVideoRef.current;
       if (video && v && v.videoWidth === 0 && document.visibilityState === "visible") {
         bindAndPlayRemote(true);
-        sendWs({ type: "webrtc_ice_restart" });
       }
-    }, 2500);
+    }, 3000);
 
     return () => {
       document.removeEventListener("visibilitychange", onUnlockedOrVisible);
@@ -762,67 +1354,56 @@ export const CallModal: React.FC<CallModalProps> = ({
       window.removeEventListener("hg-screen-unlocked", onUnlockedOrVisible);
       window.clearTimeout(healthCheck);
     };
-  }, [ringing, hasRemoteStream, video, sendWs]);
+  }, [ringing, hasRemoteStream, video, sendWs, attachRemoteMedia]);
 
-  // Tu dong giam bitrate video khi mang yeu de uu tien giu tieng ro
+  // Do loai ket noi (P2P / STUN / TURN / SFU) & tu dong giam bitrate video khi mang yeu
   useEffect(() => {
-    const iv = window.setInterval(async () => {
+    const sampleNetwork = async () => {
+      if (closedRef.current || !connectedRef.current) return;
+
+      if (groupSfuModeRef.current && sfuPcRef.current) {
+        const metrics = await statsMonitorRef.current.sample(sfuPcRef.current);
+        setRouteInfo({ type: "SFU", rttMs: metrics.rttMs });
+        setWeakSignal(metrics.quality === "poor");
+        return;
+      }
+
       const pc = pcRef.current;
-      if (!pc || closedRef.current || !connectedRef.current) return;
-      try {
-        const stats = await pc.getStats();
-        let rttMs = 0;
-        let lost = 0;
-        let recv = 0;
-        stats.forEach((r) => {
-          if (r.type === "candidate-pair" && r.state === "succeeded" && typeof r.currentRoundTripTime === "number") {
-            rttMs = Math.round(r.currentRoundTripTime * 1000);
-          }
-          if (r.type === "inbound-rtp") {
-            lost += Number(r.packetsLost || 0);
-            recv += Number(r.packetsReceived || 0);
-          }
-        });
-        let lossPct = 0;
-        if (prevStatsRef.current) {
-          const dLost = Math.max(0, lost - prevStatsRef.current.lost);
-          const dRecv = Math.max(0, recv - prevStatsRef.current.recv);
-          if (dLost + dRecv > 0) lossPct = (dLost / (dLost + dRecv)) * 100;
+      if (!pc) return;
+
+      const metrics = await statsMonitorRef.current.sample(pc);
+      setRouteInfo({ type: metrics.routeType, rttMs: metrics.rttMs });
+
+      const isPoor =
+        metrics.quality === "poor" ||
+        (metrics.rttMs !== null && metrics.rttMs > 450) ||
+        (metrics.packetLossPct !== null && metrics.packetLossPct > 8);
+      setWeakSignal(isPoor);
+
+      const videoSender = pc.getSenders().find((s) => s.track?.kind === "video");
+      if (videoSender) {
+        const params = videoSender.getParameters();
+        if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+        const rtt = metrics.rttMs ?? 0;
+        const targetRate = isPoor ? 240_000 : rtt > 220 ? 600_000 : 1_200_000;
+        if (params.encodings[0].maxBitrate !== targetRate) {
+          params.encodings[0].maxBitrate = targetRate;
+          await videoSender.setParameters(params).catch(() => {});
         }
-        prevStatsRef.current = { ts: Date.now(), bytes: 0, lost, recv };
-        const isPoor = rttMs > 450 || lossPct > 8;
-        setWeakSignal(isPoor);
-        const videoSender = pc.getSenders().find((s) => s.track?.kind === "video");
-        if (videoSender) {
-          const params = videoSender.getParameters();
-          if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-          const targetRate = isPoor ? 240_000 : rttMs > 220 ? 600_000 : 1_200_000;
-          if (params.encodings[0].maxBitrate !== targetRate) {
-            params.encodings[0].maxBitrate = targetRate;
-            await videoSender.setParameters(params).catch(() => {});
-          }
-        }
-      } catch {}
-    }, 3000);
-    return () => window.clearInterval(iv);
-  }, []);
+      }
+    };
+
+    const initialT = window.setTimeout(sampleNetwork, 600);
+    const iv = window.setInterval(sampleNetwork, 2500);
+    return () => {
+      window.clearTimeout(initialT);
+      window.clearInterval(iv);
+    };
+  }, [hasRemoteStream, status, groupSfuMode]);
 
   // Tu dong kich hoat lai am thanh/hinh anh neu vao cuoc goi muon (Late Join)
   useEffect(() => {
     if (ringing || hasRemoteStream) return;
-    const recoverMedia = () => {
-      if (closedRef.current) return;
-      try {
-        (window as unknown as { HgAndroid?: { setCallAudioMode?: (a: boolean, v: boolean) => void } })
-          .HgAndroid?.setCallAudioMode?.(true, video);
-      } catch {}
-      remoteVideoRef.current?.play().catch(() => {});
-      remoteAudioRef.current?.play().catch(() => {});
-      const pc = pcRef.current;
-      if (pc && !pc.remoteDescription) {
-        sendWs({ type: "webrtc_ready" });
-      }
-    };
     const t1 = window.setTimeout(() => {
       if (closedRef.current) return;
       remoteVideoRef.current?.play().catch(() => {});
@@ -831,7 +1412,7 @@ export const CallModal: React.FC<CallModalProps> = ({
     return () => {
       window.clearTimeout(t1);
     };
-  }, [ringing, hasRemoteStream, video, sendWs]);
+  }, [ringing, hasRemoteStream]);
 
   // Watchdog giu luong video & am thanh khong bi dung/mat hinh khi chuyen tab hoac bam cham
   useEffect(() => {
@@ -874,7 +1455,7 @@ export const CallModal: React.FC<CallModalProps> = ({
     if (isIncoming) return;
     offerResendIvRef.current = window.setInterval(() => {
       const pc = pcRef.current;
-      if (!closedRef.current && localOfferRef.current && pc && !pc.remoteDescription && !peerReadyRef.current) {
+      if (!closedRef.current && localOfferRef.current && pc && !pc.remoteDescription) {
         sendWs({ type: "webrtc_offer", sdp: localOfferRef.current, video });
       }
     }, 2500);
@@ -967,10 +1548,42 @@ export const CallModal: React.FC<CallModalProps> = ({
       } catch {}
     };
     reqWake();
-    const onVis = () => {
-      if (document.visibilityState === "visible") reqWake();
+    const onVis = async () => {
+      if (document.visibilityState !== "visible") return;
+      reqWake();
+      window.dispatchEvent(new Event("hg-resume-media"));
+      remoteVideoRef.current?.play().catch(() => {});
+      remoteAudioRef.current?.play().catch(() => {});
+      const lv = localVideoRef.current;
+      if (lv && localStreamRef.current) {
+        if (lv.srcObject !== localStreamRef.current) lv.srcObject = localStreamRef.current;
+        lv.play().catch(() => {});
+      }
+      if (!closedRef.current && video && camOn && localStreamRef.current) {
+        const vTracks = localStreamRef.current.getVideoTracks();
+        const hasLiveVid = vTracks.some((t) => t.readyState === "live");
+        if (!hasLiveVid && navigator.mediaDevices?.getUserMedia) {
+          try {
+            const freshCam = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            const newTrack = freshCam.getVideoTracks()[0];
+            if (newTrack && !closedRef.current) {
+              vTracks.forEach((t) => t.stop());
+              const nextStream = new MediaStream([...localStreamRef.current.getAudioTracks(), newTrack]);
+              localStreamRef.current = nextStream;
+              if (localVideoRef.current) {
+                localVideoRef.current.srcObject = nextStream;
+                localVideoRef.current.play().catch(() => {});
+              }
+              const activePc = sfuPcRef.current || pcRef.current;
+              const vSender = activePc?.getSenders().find((s) => s.track?.kind === "video");
+              if (vSender) await vSender.replaceTrack(newTrack).catch(() => {});
+            }
+          } catch {}
+        }
+      }
     };
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", onVis);
 
     if (!isIncoming || autoAnswer) {
       startWebRTC();
@@ -979,12 +1592,17 @@ export const CallModal: React.FC<CallModalProps> = ({
     }
     const onUnload = () => {
       if (!closedRef.current) {
-        sendWs({ type: "webrtc_hangup", chat_id: chatId });
+        if (groupSfuModeRef.current) {
+          sendWs({ type: "sfu_left", chat_id: chatId, sfu_session_id: sfuSessionIdRef.current });
+        } else {
+          sendWs({ type: "webrtc_hangup", chat_id: chatId });
+        }
       }
     };
     window.addEventListener("pagehide", onUnload);
     return () => {
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", onVis);
       window.removeEventListener("pagehide", onUnload);
       cleanup();
     };
@@ -1004,10 +1622,15 @@ export const CallModal: React.FC<CallModalProps> = ({
         endAndClose("Người nhận đang bận", false, "CALL_BUSY");
         return;
       }
-      if (sigType === "webrtc_ice_restart" && !isIncoming && pc && connectedRef.current && !negotiatingRef.current && pc.signalingState === "stable") {
+      if (sigType === "webrtc_ice_restart" && !isIncoming && pc && connectedRef.current && !negotiatingRef.current && (pc.signalingState === "stable" || pc.signalingState === "have-local-offer")) {
         (async () => {
           negotiatingRef.current = true;
           try {
+            if (pc.signalingState === "have-local-offer") {
+              try { await pc.setLocalDescription({ type: "rollback" }); } catch {}
+            }
+            localIcePoolRef.current = [];
+            localIceHistoryRef.current = [];
             if (typeof pc.restartIce === "function") pc.restartIce();
             const offer = await pc.createOffer({ iceRestart: true });
             await pc.setLocalDescription(offer);
@@ -1020,11 +1643,69 @@ export const CallModal: React.FC<CallModalProps> = ({
         })();
         continue;
       }
+      if (sigType === "sfu_sync") {
+        if (sfuSessionIdRef.current && !closedRef.current) {
+          sendSignalRef.current({
+            type: "sfu_joined",
+            chat_id: chatId,
+            call_id: callId,
+            sfu_session_id: sfuSessionIdRef.current,
+            tracks: sfuPublishedTracksRef.current,
+          });
+        }
+        continue;
+      }
+      if (sigType === "sfu_joined") {
+        const remoteSess = String(sig.sfu_session_id || "").trim();
+        const remoteTracks = Array.isArray(sig.tracks)
+          ? (sig.tracks as Array<{ trackName: string; kind?: string }>)
+          : [];
+        const remoteName = String(sig.display_name || sig.sender_name || "Thành viên nhóm");
+        groupSfuModeRef.current = true;
+        setGroupSfuMode(true);
+        if (remoteSess && remoteSess !== sfuSessionIdRef.current) {
+          sfuNamesRef.current[remoteSess] = remoteName;
+          setSfuParticipants((prev) =>
+            prev.some((p) => p.sessionId === remoteSess)
+              ? prev.map((p) => (p.sessionId === remoteSess ? { ...p, userName: remoteName } : p))
+              : [...prev, { sessionId: remoteSess, userName: remoteName, stream: new MediaStream() }]
+          );
+          if (sfuSessionIdRef.current) {
+            pullSfuPeerTracks(remoteSess, remoteTracks, remoteName);
+          } else {
+            sfuPendingPeersRef.current.push({ sessionId: remoteSess, userName: remoteName, tracks: remoteTracks });
+          }
+        }
+        continue;
+      }
+      if (sigType === "sfu_left") {
+        const leftSess = String(sig.sfu_session_id || "").trim();
+        if (leftSess) {
+          sfuLog("peer-left", { session: leftSess.slice(0, 8) });
+          for (const key of Array.from(sfuPulledKeysRef.current)) {
+            if (key.startsWith(`${leftSess}:`)) sfuPulledKeysRef.current.delete(key);
+          }
+          setSfuParticipants((prev) => {
+            const next = prev.filter((p) => p.sessionId !== leftSess);
+            if (prev.length > 0 && next.length === 0 && !closedRef.current) {
+              window.setTimeout(() => {
+                if (!closedRef.current && sfuParticipantsCountRef.current === 0) {
+                  handleHangupRef.current();
+                }
+              }, 600);
+            }
+            return next;
+          });
+        }
+        continue;
+      }
       if (sigType === "call_declined" || sig.reason === "declined") {
+        if (groupSfuModeRef.current) continue;
         endAndClose("Người nhận đã từ chối cuộc gọi", false, "CALL_DECLINED");
         return;
       }
       if (sigType === "webrtc_hangup") {
+        if (groupSfuModeRef.current) continue;
         const isMissedReason = sig.reason === "missed" || sig.reason === "call_missed";
         endAndClose(
           isMissedReason ? "Không bắt máy (Cuộc gọi nhỡ)" : "Cuộc gọi đã kết thúc",
@@ -1045,6 +1726,7 @@ export const CallModal: React.FC<CallModalProps> = ({
           if (firstReady || nowTs - lastOfferSentAtRef.current > 800) {
             lastOfferSentAtRef.current = nowTs;
             sendWs({ type: "webrtc_offer", sdp: localOfferRef.current, video });
+            flushAllLocalIce(firstReady);
           }
         }
         continue;
@@ -1062,35 +1744,36 @@ export const CallModal: React.FC<CallModalProps> = ({
         continue;
       }
 
-        if (sigType === "webrtc_need_ice") {
-          if (!isIncoming && localOfferRef.current) {
+      if (sigType === "webrtc_need_ice") {
+        if (!isIncoming && localOfferRef.current) {
+          const nowTs = Date.now();
+          if (nowTs - lastOfferSentAtRef.current > 700) {
+            lastOfferSentAtRef.current = nowTs;
             sendWs({ type: "webrtc_offer", sdp: localOfferRef.current, video });
-          } else if (isIncoming && pc?.localDescription) {
-            sendWs({ type: "webrtc_answer", sdp: pc.localDescription });
           }
-          const pool = localIcePoolRef.current.length > 0 ? localIcePoolRef.current : (localIceHistoryRef.current as RTCIceCandidateInit[]);
-          for (const cand of pool) {
-            sendWs({ type: "webrtc_ice", candidate: cand });
-          }
-          if (connectedRef.current && connectedAtRef.current) {
-            sendWs({ type: "webrtc_connected", started_at: connectedAtRef.current });
-          }
-          continue;
+        } else if (isIncoming && pc?.localDescription) {
+          sendWs({ type: "webrtc_answer", sdp: pc.localDescription });
         }
+        flushAllLocalIce(false);
+        if (connectedRef.current && connectedAtRef.current) {
+          sendWs({ type: "webrtc_connected", started_at: connectedAtRef.current });
+        }
+        continue;
+      }
 
-        if (sigType === "webrtc_connected" && typeof sig.started_at === "number") {
-          const peerStart = Math.min(Date.now(), Number(sig.started_at));
-          if (!connectedAtRef.current || Math.abs(connectedAtRef.current - peerStart) > 1000) {
-            connectedAtRef.current = peerStart;
-            setElapsedSec(Math.max(0, Math.floor((Date.now() - peerStart) / 1000)));
-          }
-          continue;
+      if (sigType === "webrtc_connected" && typeof sig.started_at === "number") {
+        const peerStart = Math.min(Date.now(), Number(sig.started_at));
+        if (!connectedAtRef.current || Math.abs(connectedAtRef.current - peerStart) > 1000) {
+          connectedAtRef.current = peerStart;
+          setElapsedSec(Math.max(0, Math.floor((Date.now() - peerStart) / 1000)));
         }
+        continue;
+      }
 
       if (sigType === "webrtc_answer" && sig.sdp && pc) {
-          if (!isIncoming && connectedRef.current && connectedAtRef.current) {
-            sendWs({ type: "webrtc_connected", started_at: connectedAtRef.current });
-          }
+        if (!isIncoming && connectedRef.current && connectedAtRef.current) {
+          sendWs({ type: "webrtc_connected", started_at: connectedAtRef.current });
+        }
         stopOfferResend();
         clearCallRingers();
         stopRingtone();
@@ -1099,11 +1782,17 @@ export const CallModal: React.FC<CallModalProps> = ({
           negotiatingRef.current = true;
           setStatus("Đang kết nối...");
           pc.setRemoteDescription(new RTCSessionDescription(ans))
-            .then(() => flushRemoteIce(pc))
+            .then(async () => {
+              await flushRemoteIce(pc);
+              // Callee vừa mới accept và tạo Answer -> xả toàn bộ ICE (kể cả TURN) ngay lập tức
+              flushAllLocalIce(true);
+            })
             .catch(() => {})
             .finally(() => {
               negotiatingRef.current = false;
             });
+        } else if (!isIncoming && !connectedRef.current) {
+          flushAllLocalIce(false);
         }
         continue;
       }
@@ -1117,7 +1806,23 @@ export const CallModal: React.FC<CallModalProps> = ({
         }
       }
     }
-  }, [signalQueue, isIncoming, ringing, video, attachRemoteOfferAndAnswer, clearCallRingers, endAndClose, sendWs, stopRingtone]);
+  }, [
+    signalQueue,
+    isIncoming,
+    ringing,
+    video,
+    chatId,
+    callId,
+    attachRemoteOfferAndAnswer,
+    clearCallRingers,
+    endAndClose,
+    flushAllLocalIce,
+    pullSfuPeerTracks,
+    sendWs,
+    stopCalleeReadyPing,
+    stopOfferResend,
+    stopRingtone,
+  ]);
 
   const handleAcceptCall = () => {
     clearCallRingers();
@@ -1153,18 +1858,30 @@ export const CallModal: React.FC<CallModalProps> = ({
     const durSec = connectedAtRef.current
       ? Math.max(1, Math.round((Date.now() - connectedAtRef.current) / 1000))
       : 0;
-    apiFetch("/api/calls/ring", {
-      method: "POST",
-      body: JSON.stringify({
-        chat_id: chatId,
-        ...(callId ? { call_id: callId } : {}),
-        video,
-        missed: isMissing,
-        declined: isDeclining,
-        ended: !isDeclining && !isMissing,
-        duration_sec: durSec,
-      }),
-    }).catch(() => {});
+    const isGroupCall =
+      groupSfuModeRef.current ||
+      (typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).get("g") === "1");
+    const shouldBroadcastGroupEnd = !isGroupCall || sfuParticipantsCountRef.current === 0;
+    try {
+      (window as unknown as {
+        HgAndroid?: { notifyCallEnded?: (c: string, id: string, dur: number) => void };
+      }).HgAndroid?.notifyCallEnded?.(chatId, callId || "", durSec);
+    } catch {}
+    if (shouldBroadcastGroupEnd || isDeclining) {
+      apiFetch("/api/calls/ring", {
+        method: "POST",
+        body: JSON.stringify({
+          chat_id: chatId,
+          ...(callId ? { call_id: callId } : {}),
+          video,
+          missed: isMissing && shouldBroadcastGroupEnd,
+          declined: isDeclining,
+          ended: !isDeclining && !isMissing && shouldBroadcastGroupEnd,
+          duration_sec: durSec,
+        }),
+      }).catch(() => {});
+    }
     endAndClose(
       isDeclining ? "Đã từ chối cuộc gọi" : isMissing ? "Đã hủy cuộc gọi" : "Cuộc gọi đã kết thúc",
       true,
@@ -1250,42 +1967,91 @@ export const CallModal: React.FC<CallModalProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-[130] h-[100dvh] max-h-[100dvh] overflow-hidden bg-[#020617] flex items-center justify-center ${
-        isFullScreen ? "p-0" : "p-0 sm:p-5 bg-[#020617]/90 backdrop-blur-md"
+      className={`fixed inset-0 z-[130] h-[100dvh] max-h-[100dvh] overflow-hidden bg-[#090A0F] flex items-center justify-center animate-hg-fade ${
+        isFullScreen ? "p-0" : "p-0 sm:p-5 bg-black/85 backdrop-blur-xl"
       }`}
     >
       <div
-        className={`relative w-full flex flex-col overflow-hidden bg-[#020617] ${
+        className={`relative w-full flex flex-col overflow-hidden bg-[#090A0F] ${
           isFullScreen
             ? "h-dvh rounded-none"
-            : "h-dvh sm:h-[88dvh] sm:max-w-5xl sm:rounded-3xl sm:border sm:border-slate-800 sm:shadow-2xl"
+            : "h-dvh sm:h-[88dvh] sm:max-w-5xl sm:rounded-3xl sm:border sm:border-white/[0.1] sm:shadow-[0_28px_80px_-16px_rgba(0,0,0,0.92)]"
         }`}
       >
         {/* TOP FLOATING HEADER */}
-        <div className="absolute top-0 inset-x-0 z-20 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4 bg-gradient-to-b from-slate-950/95 via-slate-950/60 to-transparent flex items-start justify-between gap-2 pointer-events-auto">
-          <div className="min-w-0 flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-full bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 font-bold text-sm shrink-0 shadow">
+        <div className="absolute top-0 inset-x-0 z-20 px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-5 bg-gradient-to-b from-[#090A0F]/95 via-[#090A0F]/60 to-transparent flex items-start justify-between gap-2 pointer-events-auto">
+          <div className="min-w-0 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500/25 to-blue-500/25 border border-indigo-400/35 flex items-center justify-center text-indigo-200 font-bold text-sm shrink-0 shadow-lg">
               {(chatTitle || "H").trim().charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h3 className="font-extrabold text-white text-base sm:text-lg truncate drop-shadow">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h3 className="font-bold text-white text-base sm:text-lg truncate drop-shadow">
                   {chatTitle}
                 </h3>
-                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-semibold text-emerald-300 shrink-0">
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-semibold text-emerald-300 shrink-0">
                   E2EE
                 </span>
+                {connectedRef.current && (
+                  <span
+                    title={
+                      routeInfo.type === "TURN"
+                        ? "Đang truyền qua máy chủ trung chuyển TURN (tính vào hạn mức)"
+                        : routeInfo.type === "STUN"
+                        ? "Kết nối trực tiếp P2P qua Internet (STUN - 0 MB TURN)"
+                        : routeInfo.type === "P2P"
+                        ? "Kết nối trực tiếp mạng nội bộ LAN (0 MB TURN)"
+                        : routeInfo.type === "SFU"
+                        ? "Cuộc gọi nhóm qua Cloudflare SFU"
+                        : "Đang kiểm tra tuyến kết nối"
+                    }
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border backdrop-blur-md text-[10px] font-semibold shrink-0 ${
+                      routeInfo.type === "TURN"
+                        ? "bg-amber-500/15 border-amber-400/35 text-amber-300"
+                        : routeInfo.type === "STUN"
+                        ? "bg-cyan-500/15 border-cyan-400/35 text-cyan-300"
+                        : routeInfo.type === "P2P"
+                        ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-300"
+                        : routeInfo.type === "SFU"
+                        ? "bg-indigo-500/15 border-indigo-400/35 text-indigo-300"
+                        : "bg-white/[0.08] border-white/[0.12] text-zinc-300"
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        routeInfo.type === "TURN"
+                          ? "bg-amber-400"
+                          : routeInfo.type === "STUN"
+                          ? "bg-cyan-400"
+                          : routeInfo.type === "P2P"
+                          ? "bg-emerald-400"
+                          : routeInfo.type === "SFU"
+                          ? "bg-indigo-400"
+                          : "bg-zinc-400 animate-pulse"
+                      }`}
+                    />
+                    <span>{routeInfo.type}</span>
+                    {routeInfo.rttMs !== null && (
+                      <span className="hidden sm:inline opacity-80">• {routeInfo.rttMs}ms</span>
+                    )}
+                  </span>
+                )}
+                {groupSfuMode && (
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/35 text-[10px] font-semibold text-indigo-200 shrink-0">
+                    {sfuParticipants.length + 1} người
+                  </span>
+                )}
               </div>
               <div className="text-xs text-emerald-400 flex items-center gap-1.5 mt-0.5 font-medium flex-wrap">
                 <Wifi className="w-3.5 h-3.5 shrink-0" />
                 <span>{connectedRef.current ? `${status} • ${mm}:${ss}` : status}</span>
                 {connectedRef.current && weakSignal && !reconnecting && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px]">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-200 text-[11px]">
                     Tín hiệu yếu
                   </span>
                 )}
                 {reconnecting && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px] animate-pulse">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-200 text-[11px] animate-pulse">
                     Đang kết nối lại mạng...
                   </span>
                 )}
@@ -1299,7 +2065,7 @@ export const CallModal: React.FC<CallModalProps> = ({
                 type="button"
                 onClick={() => setFitMode((m) => (m === "contain" ? "cover" : "contain"))}
                 title={fitMode === "contain" ? "Đang hiện toàn bộ khung hình" : "Đang phóng lấp đầy màn hình"}
-                className="px-3 py-1.5 rounded-full bg-slate-900/85 border border-slate-700/80 text-[11px] font-semibold text-sky-300 hover:bg-slate-800 backdrop-blur shadow"
+                className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] text-[11px] font-semibold text-indigo-200 backdrop-blur-md shadow-lg transition hg-press"
               >
                 {fitMode === "contain" ? "Toàn khung" : "Lấp đầy"}
               </button>
@@ -1308,7 +2074,7 @@ export const CallModal: React.FC<CallModalProps> = ({
               type="button"
               onClick={() => setIsFullScreen((f) => !f)}
               title={isFullScreen ? "Thu gọn cửa sổ" : "Mở toàn màn hình"}
-              className="hidden sm:flex p-2 rounded-full bg-slate-900/85 border border-slate-700/80 text-slate-200 hover:bg-slate-800 backdrop-blur"
+              className="hidden sm:flex w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] text-zinc-200 items-center justify-center backdrop-blur-md shadow-lg transition hg-press"
             >
               {isFullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>
@@ -1316,26 +2082,29 @@ export const CallModal: React.FC<CallModalProps> = ({
         </div>
 
         {ringing ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-center p-6 space-y-6 bg-[#020617]">
-            <div className="w-24 h-24 rounded-full ai-neon-pill ai-sonar-dot text-emerald-400 flex items-center justify-center">
-              <PhoneIncoming className="w-11 h-11" />
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-6 space-y-7 hg-chat-canvas">
+            <div className="relative flex items-center justify-center">
+              <span className="absolute w-32 h-32 rounded-full bg-emerald-500/10 animate-ping" />
+              <div className="relative w-24 h-24 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shadow-[0_0_40px_rgba(16,185,129,0.25)]">
+                <PhoneIncoming className="w-10 h-10" />
+              </div>
             </div>
             <div>
-              <div className="text-xl font-extrabold ai-neon-text">{chatTitle}</div>
-              <div className="text-xs text-slate-400 mt-1.5">
+              <div className="text-2xl font-extrabold hg-brand-gradient">{chatTitle}</div>
+              <div className="text-xs text-zinc-400 mt-1.5">
                 {video ? "Đang gọi Video cho bạn..." : "Đang gọi Thoại cho bạn..."}
               </div>
             </div>
             <div className="flex items-center gap-4 pt-2">
               <button
                 onClick={handleHangup}
-                className="px-6 py-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-semibold flex items-center gap-2 shadow-lg shadow-rose-950/50"
+                className="px-6 py-3.5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-110 text-white text-sm font-semibold flex items-center gap-2 shadow-[0_10px_28px_-6px_rgba(225,29,72,0.6),inset_0_1px_0_rgba(255,255,255,0.2)] transition hg-press"
               >
                 <PhoneOff className="w-5 h-5" /> Từ chối
               </button>
               <button
                 onClick={handleAcceptCall}
-                className="px-6 py-3.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-2 shadow-lg shadow-emerald-950/50"
+                className="px-6 py-3.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:brightness-110 text-white text-sm font-semibold flex items-center gap-2 shadow-[0_10px_28px_-6px_rgba(16,185,129,0.6),inset_0_1px_0_rgba(255,255,255,0.2)] transition hg-press"
               >
                 <PhoneIncoming className="w-5 h-5" /> Nghe máy
               </button>
@@ -1351,22 +2120,60 @@ export const CallModal: React.FC<CallModalProps> = ({
                 playsInline
                 style={{ position: "fixed", width: 1, height: 1, opacity: 0.01, pointerEvents: "none" }}
               />
-              <video
-                ref={remoteVideoRef}
-                style={{ transform: "translateZ(0)" }}
-                autoPlay
-                playsInline
-                className={`w-full h-full ${
-                  (isAndroidPip || fitMode === "cover") ? "object-cover" : "object-contain"
-                } opacity-100`}
-              />
-              {!hasRemoteStream && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-slate-400 bg-[#020617]">
-                  <div className="w-20 h-20 rounded-full ai-neon-pill ai-sonar-dot flex items-center justify-center text-sky-300">
-                    <User className="w-10 h-10" />
+              {groupSfuMode ? (
+                sfuParticipants.length === 0 ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3.5 text-zinc-400 hg-chat-canvas">
+                    <div className="relative flex items-center justify-center">
+                      <span className="absolute w-28 h-28 rounded-full bg-indigo-500/10 animate-ping" />
+                      <div className="relative w-20 h-20 rounded-full bg-indigo-500/15 border border-indigo-400/35 flex items-center justify-center text-indigo-300 shadow-[0_0_36px_rgba(99,102,241,0.25)]">
+                        <User className="w-9 h-9" />
+                      </div>
+                    </div>
+                    <span className="text-xs font-semibold text-zinc-200">{status}</span>
+                    <span className="text-[11px] text-zinc-500">Đang chờ các thành viên trong nhóm tham gia...</span>
                   </div>
-                  <span className="text-xs">{status}</span>
-                </div>
+                ) : (
+                  <div
+                    className={`w-full h-full pt-20 pb-24 px-2.5 sm:px-4 overflow-y-auto grid gap-2.5 ${
+                      sfuParticipants.length === 1
+                        ? "grid-cols-1"
+                        : sfuParticipants.length === 2
+                        ? "grid-cols-1 sm:grid-cols-2"
+                        : sfuParticipants.length <= 4
+                        ? "grid-cols-2"
+                        : sfuParticipants.length <= 9
+                        ? "grid-cols-2 sm:grid-cols-3"
+                        : "grid-cols-3 sm:grid-cols-4"
+                    }`}
+                  >
+                    {sfuParticipants.map((p) => (
+                      <SfuVideoTile key={p.sessionId} participant={p} fitMode={fitMode} />
+                    ))}
+                  </div>
+                )
+              ) : (
+                <>
+                  <video
+                    ref={remoteVideoRef}
+                    style={{ transform: "translateZ(0)" }}
+                    autoPlay
+                    playsInline
+                    className={`w-full h-full ${
+                      (isAndroidPip || fitMode === "cover") ? "object-cover" : "object-contain"
+                    } opacity-100`}
+                  />
+                  {!hasRemoteStream && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3.5 text-zinc-400 hg-chat-canvas">
+                      <div className="relative flex items-center justify-center">
+                        <span className="absolute w-28 h-28 rounded-full bg-indigo-500/10 animate-ping" />
+                        <div className="relative w-20 h-20 rounded-full bg-indigo-500/15 border border-indigo-400/35 flex items-center justify-center text-indigo-300 shadow-[0_0_36px_rgba(99,102,241,0.25)]">
+                          <User className="w-9 h-9" />
+                        </div>
+                      </div>
+                      <span className="text-xs font-medium text-zinc-300">{status}</span>
+                    </div>
+                  )}
+                </>
               )}
 
               {/* DRAGGABLE LOCAL PIP BUBBLE */}
@@ -1409,7 +2216,7 @@ export const CallModal: React.FC<CallModalProps> = ({
                   el.style.top = snapTop ? "78px" : `${window.innerHeight - rect.height - 106}px`;
                 }}
                 style={{ touchAction: "none" }}
-                className={`w-28 h-40 sm:w-44 sm:h-32 rounded-2xl border-2 border-sky-400/75 shadow-2xl shadow-black/80 absolute right-3.5 bottom-28 bg-slate-950 z-20 overflow-hidden cursor-grab active:cursor-grabbing select-none ${
+                className={`w-28 h-40 sm:w-44 sm:h-32 rounded-2xl border border-white/25 shadow-[0_18px_44px_rgba(0,0,0,0.88)] absolute right-3.5 bottom-28 bg-[#0D0F16] z-20 overflow-hidden cursor-grab active:cursor-grabbing select-none ${
                   video && !isAndroidPip ? "block" : "hidden"
                 }`}
               >
@@ -1422,131 +2229,145 @@ export const CallModal: React.FC<CallModalProps> = ({
                     facingMode === "user" ? "scale-x-[-1]" : ""
                   }`}
                 />
-                <div className="absolute bottom-1.5 inset-x-1.5 flex items-center justify-between px-2 py-0.5 rounded-full bg-slate-950/75 backdrop-blur text-[10px] text-slate-200 pointer-events-none">
+                <div className="absolute bottom-1.5 inset-x-1.5 flex items-center justify-between px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[10px] text-zinc-200 pointer-events-none">
                   <span>Bạn</span>
-                  <span className="text-sky-300">⇄ Kéo</span>
+                  <span className="text-indigo-300">⇄ Kéo</span>
                 </div>
               </div>
             </div>
 
-            {/* BOTTOM FLOATING CONTROL DOCK */}
-            <div className={`absolute bottom-0 inset-x-0 z-20 px-3 sm:px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-slate-950/95 via-slate-950/75 to-transparent flex-nowrap items-center justify-center gap-2 sm:gap-3.5 ${isAndroidPip ? "hidden" : "flex"}`}>
-              <button
-                onClick={toggleMic}
-                title={micOn ? "Tắt Micro" : "Bật Micro"}
-                className={`shrink-0 p-3 sm:p-3.5 rounded-full backdrop-blur transition ${micOn ? "bg-slate-800/90 text-white hover:bg-slate-700" : "bg-amber-500/25 text-amber-300 border border-amber-500/40"}`}
-              >
-                {micOn ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5" />}
-              </button>
+            {/* BOTTOM FLOATING GLASS CONTROL DOCK */}
+            <div
+              className={`absolute bottom-0 inset-x-0 z-20 px-3 sm:px-4 pt-3 pb-[max(1.15rem,env(safe-area-inset-bottom))] flex-nowrap items-center justify-center pointer-events-none ${
+                isAndroidPip ? "hidden" : "flex"
+              }`}
+            >
+              <div className="pointer-events-auto inline-flex items-center gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-2 rounded-full bg-[#121520]/82 backdrop-blur-2xl border border-white/[0.12] shadow-[0_20px_50px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)]">
+                <button
+                  onClick={toggleMic}
+                  title={micOn ? "Tắt Micro" : "Bật Micro"}
+                  className={`shrink-0 w-11 h-11 rounded-full flex items-center justify-center border transition hg-press ${
+                    micOn
+                      ? "bg-white/[0.08] border-white/[0.08] text-white hover:bg-white/[0.15]"
+                      : "bg-amber-500/20 text-amber-300 border-amber-400/35"
+                  }`}
+                >
+                  {micOn ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5" />}
+                </button>
 
-              <button
-                onClick={async () => {
-                  const ab = (window as unknown as {
-                    HgAndroid?: {
-                      hasBluetoothAudio?: () => boolean;
-                      setAudioRoute?: (r: string) => void;
-                      setSpeakerphoneOn?: (on: boolean) => void;
-                    };
-                  }).HgAndroid;
-                  if (ab?.setAudioRoute || ab?.setSpeakerphoneOn) {
-                    const btNow = Boolean(ab?.hasBluetoothAudio?.());
-                    setHasBluetooth(btNow);
-                    const order: Array<"earpiece" | "speaker" | "bluetooth"> = btNow
-                      ? ["bluetooth", "speaker", "earpiece"]
-                      : ["earpiece", "speaker"];
-                    const curIdx = order.indexOf(audioRoute);
-                    const nextRoute = order[(curIdx + 1) % order.length];
+                <button
+                  onClick={async () => {
+                    const ab = (window as unknown as {
+                      HgAndroid?: {
+                        hasBluetoothAudio?: () => boolean;
+                        setAudioRoute?: (r: string) => void;
+                        setSpeakerphoneOn?: (on: boolean) => void;
+                      };
+                    }).HgAndroid;
+                    if (ab?.setAudioRoute || ab?.setSpeakerphoneOn) {
+                      const btNow = Boolean(ab?.hasBluetoothAudio?.());
+                      setHasBluetooth(btNow);
+                      const order: Array<"earpiece" | "speaker" | "bluetooth"> = btNow
+                        ? ["bluetooth", "speaker", "earpiece"]
+                        : ["earpiece", "speaker"];
+                      const curIdx = order.indexOf(audioRoute);
+                      const nextRoute = order[(curIdx + 1) % order.length];
+                      try {
+                        if (ab.setAudioRoute) {
+                          ab.setAudioRoute(nextRoute);
+                        } else {
+                          ab.setSpeakerphoneOn?.(nextRoute === "speaker");
+                        }
+                      } catch {}
+                      setAudioRoute(nextRoute);
+                      return;
+                    }
+                    const nextWeb = audioRoute === "speaker" ? "earpiece" : "speaker";
+                    setAudioRoute(nextWeb);
                     try {
-                      if (ab.setAudioRoute) {
-                        ab.setAudioRoute(nextRoute);
-                      } else {
-                        ab.setSpeakerphoneOn?.(nextRoute === "speaker");
+                      const devs = await navigator.mediaDevices?.enumerateDevices?.();
+                      const outputs = (devs || []).filter((d) => d.kind === "audiooutput" && d.deviceId);
+                      const audioEl = remoteAudioRef.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
+                      if (outputs.length > 1 && audioEl?.setSinkId) {
+                        webSinkIdxRef.current = (webSinkIdxRef.current + 1) % outputs.length;
+                        await audioEl.setSinkId(outputs[webSinkIdxRef.current].deviceId);
                       }
                     } catch {}
-                    setAudioRoute(nextRoute);
-                    return;
+                  }}
+                  title={
+                    audioRoute === "bluetooth"
+                      ? "Đang phát qua Bluetooth (Bấm để đổi loa)"
+                      : audioRoute === "speaker"
+                      ? "Đang bật Loa ngoài (Bấm để đổi)"
+                      : "Đang dùng Loa trong (Bấm để đổi)"
                   }
-                  const nextWeb = audioRoute === "speaker" ? "earpiece" : "speaker";
-                  setAudioRoute(nextWeb);
-                  try {
-                    const devs = await navigator.mediaDevices?.enumerateDevices?.();
-                    const outputs = (devs || []).filter((d) => d.kind === "audiooutput" && d.deviceId);
-                    const audioEl = remoteAudioRef.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
-                    if (outputs.length > 1 && audioEl?.setSinkId) {
-                      webSinkIdxRef.current = (webSinkIdxRef.current + 1) % outputs.length;
-                      await audioEl.setSinkId(outputs[webSinkIdxRef.current].deviceId);
-                    }
-                  } catch {}
-                }}
-                title={
-                  audioRoute === "bluetooth"
-                    ? "Đang phát qua Bluetooth (Bấm để đổi loa)"
-                    : audioRoute === "speaker"
-                    ? "Đang bật Loa ngoài (Bấm để đổi)"
-                    : "Đang dùng Loa trong (Bấm để đổi)"
-                }
-                className={`shrink-0 whitespace-nowrap p-3 sm:px-3.5 sm:py-3.5 rounded-full backdrop-blur transition flex items-center justify-center gap-1.5 text-xs font-medium ${
-                  audioRoute === "bluetooth"
-                    ? "bg-sky-500/25 text-sky-300 border border-sky-500/40"
-                    : audioRoute === "speaker"
-                    ? "bg-emerald-500/25 text-emerald-300 border border-emerald-500/40"
-                    : "bg-slate-800/90 text-white hover:bg-slate-700"
-                }`}
-              >
-                {audioRoute === "bluetooth" ? (
+                  className={`shrink-0 whitespace-nowrap h-11 px-3 sm:px-3.5 rounded-full border transition flex items-center justify-center gap-1.5 text-xs font-medium hg-press ${
+                    audioRoute === "bluetooth"
+                      ? "bg-indigo-500/20 text-indigo-300 border-indigo-400/35"
+                      : audioRoute === "speaker"
+                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/35"
+                      : "bg-white/[0.08] border-white/[0.08] text-white hover:bg-white/[0.15]"
+                  }`}
+                >
+                  {audioRoute === "bluetooth" ? (
+                    <>
+                      <Bluetooth className="w-4 h-4" />
+                      <span className="hidden sm:inline">Bluetooth</span>
+                    </>
+                  ) : audioRoute === "speaker" ? (
+                    <>
+                      <Volume2 className="w-4 h-4" />
+                      <span className="hidden sm:inline">Loa ngoài</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume1 className="w-4 h-4" />
+                      <span className="hidden sm:inline">Loa trong</span>
+                    </>
+                  )}
+                </button>
+
+                {video && (
                   <>
-                    <Bluetooth className="w-5 h-5" />
-                    <span className="hidden sm:inline">Bluetooth</span>
-                  </>
-                ) : audioRoute === "speaker" ? (
-                  <>
-                    <Volume2 className="w-5 h-5" />
-                    <span className="hidden sm:inline">Loa ngoài</span>
-                  </>
-                ) : (
-                  <>
-                    <Volume1 className="w-5 h-5" />
-                    <span className="hidden sm:inline">Loa trong</span>
+                    <button
+                      onClick={toggleCam}
+                      title={camOn ? "Tắt Camera" : "Bật Camera"}
+                      className={`shrink-0 w-11 h-11 rounded-full flex items-center justify-center border transition hg-press ${
+                        camOn
+                          ? "bg-white/[0.08] border-white/[0.08] text-white hover:bg-white/[0.15]"
+                          : "bg-amber-500/20 text-amber-300 border-amber-400/35"
+                      }`}
+                    >
+                      {camOn ? <Video className="w-5 h-5" /> : <VideoOff className="w-5 h-5" />}
+                    </button>
+
+                    <button
+                      onClick={handleSwitchCamera}
+                      disabled={switchingCam}
+                      title="Đổi camera trước / sau"
+                      className="shrink-0 w-11 h-11 rounded-full bg-white/[0.08] border border-white/[0.08] text-white hover:bg-white/[0.15] flex items-center justify-center transition hg-press"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${switchingCam ? "animate-spin" : ""}`} />
+                    </button>
+
+                    <button
+                      onClick={handleShareScreen}
+                      title="Chia sẻ màn hình"
+                      className="hidden sm:flex w-11 h-11 rounded-full bg-white/[0.08] border border-white/[0.08] text-white hover:bg-white/[0.15] items-center justify-center transition hg-press"
+                    >
+                      <MonitorUp className="w-4 h-4" />
+                    </button>
                   </>
                 )}
-              </button>
 
-              {video && (
-                <>
-                  <button
-                    onClick={toggleCam}
-                    title={camOn ? "Tắt Camera" : "Bật Camera"}
-                    className={`shrink-0 p-3 sm:p-3.5 rounded-full backdrop-blur transition ${camOn ? "bg-slate-800/90 text-white hover:bg-slate-700" : "bg-amber-500/25 text-amber-300 border border-amber-500/40"}`}
-                  >
-                    {camOn ? <Video className="w-5 h-5" /> : <VideoOff className="w-5 h-5" />}
-                  </button>
-
-                  <button
-                    onClick={handleSwitchCamera}
-                    disabled={switchingCam}
-                    title="Đổi camera trước / sau"
-                    className="shrink-0 p-3 sm:p-3.5 rounded-full bg-slate-800/90 text-white hover:bg-slate-700 backdrop-blur transition"
-                  >
-                    <RefreshCw className={`w-5 h-5 ${switchingCam ? "animate-spin" : ""}`} />
-                  </button>
-
-                  <button
-                    onClick={handleShareScreen}
-                    title="Chia sẻ màn hình"
-                    className="hidden sm:flex p-3.5 rounded-full bg-slate-800/90 text-white hover:bg-slate-700 backdrop-blur transition"
-                  >
-                    <MonitorUp className="w-5 h-5" />
-                  </button>
-                </>
-              )}
-
-              <button
-                onClick={handleHangup}
-                className="shrink-0 whitespace-nowrap px-4 sm:px-6 py-3 sm:py-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 shadow-lg shadow-rose-950/60 transition"
-              >
-                <PhoneOff className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                <span>Kết thúc</span>
-              </button>
+                <button
+                  onClick={handleHangup}
+                  className="shrink-0 whitespace-nowrap h-11 px-4 sm:px-5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-110 text-white text-sm font-semibold flex items-center justify-center gap-1.5 shadow-[0_8px_24px_-4px_rgba(225,29,72,0.6),inset_0_1px_0_rgba(255,255,255,0.2)] transition hg-press"
+                >
+                  <PhoneOff className="w-4 h-4 shrink-0" />
+                  <span>Kết thúc</span>
+                </button>
+              </div>
             </div>
           </>
         )}

@@ -1,4 +1,5 @@
 export type CallSignalQuality = "good" | "fair" | "poor" | "unknown";
+export type CallRouteType = "P2P" | "STUN" | "TURN" | "SFU" | "Đang dò";
 
 export type CallLogCode =
   | "CALL_RINGING_OUT"
@@ -28,7 +29,7 @@ export interface CallNetworkMetrics {
   rttMs: number | null;
   packetLossPct: number | null;
   jitterMs: number | null;
-  routeType: "P2P" | "TURN" | "Đang dò";
+  routeType: CallRouteType;
 }
 
 export function formatTimeHms(d = new Date()): string {
@@ -58,54 +59,81 @@ export class CallStatsMonitor {
   private prevPacketsRecv = 0;
   private initialized = false;
 
+  reset(): void {
+    this.prevPacketsLost = 0;
+    this.prevPacketsRecv = 0;
+    this.initialized = false;
+  }
+
   async sample(pc: RTCPeerConnection): Promise<CallNetworkMetrics> {
     let rttMs: number | null = null;
     let jitterMs: number | null = null;
     let totalLost = 0;
     let totalRecv = 0;
-    let routeType: "P2P" | "TURN" | "Đang dò" = "Đang dò";
+    let routeType: CallRouteType = "Đang dò";
 
     try {
       const stats = await pc.getStats();
       const localCandidates = new Map<string, string>();
-      let activeLocalCandId = "";
+      const remoteCandidates = new Map<string, string>();
+      const candidatePairs = new Map<string, RTCStats & Record<string, unknown>>();
+      let selectedPairId = "";
+      let nominatedPair: (RTCStats & Record<string, unknown>) | null = null;
+      let succeededPair: (RTCStats & Record<string, unknown>) | null = null;
 
-      stats.forEach((report) => {
+      stats.forEach((rawReport) => {
+        const report = rawReport as RTCStats & Record<string, unknown>;
         if (report.type === "local-candidate") {
           localCandidates.set(report.id, String(report.candidateType || ""));
-        }
-      });
-
-      stats.forEach((report) => {
-        if (
-          report.type === "candidate-pair" &&
-          (report.nominated || report.state === "succeeded")
-        ) {
-          if (typeof report.currentRoundTripTime === "number") {
-            rttMs = Math.round(report.currentRoundTripTime * 1000);
+        } else if (report.type === "remote-candidate") {
+          remoteCandidates.set(report.id, String(report.candidateType || ""));
+        } else if (report.type === "transport" && report.selectedCandidatePairId) {
+          selectedPairId = String(report.selectedCandidatePairId);
+        } else if (report.type === "candidate-pair") {
+          candidatePairs.set(report.id, report);
+          if (report.nominated && report.state === "succeeded") {
+            nominatedPair = report;
+          } else if (report.state === "succeeded" && !succeededPair) {
+            succeededPair = report;
           }
-          if (report.localCandidateId) {
-            activeLocalCandId = String(report.localCandidateId);
-          }
-        }
-        if (report.type === "inbound-rtp" && !report.isRemote) {
+        } else if (report.type === "inbound-rtp" && !report.isRemote) {
           if (typeof report.packetsLost === "number") totalLost += Math.max(0, report.packetsLost);
           if (typeof report.packetsReceived === "number") totalRecv += Math.max(0, report.packetsReceived);
           if (typeof report.jitter === "number") {
             const j = Math.round(report.jitter * 1000);
             if (jitterMs === null || j > jitterMs) jitterMs = j;
           }
-        }
-        if (report.type === "remote-inbound-rtp" && rttMs === null) {
+        } else if (report.type === "remote-inbound-rtp" && rttMs === null) {
           if (typeof report.roundTripTime === "number") {
             rttMs = Math.round(report.roundTripTime * 1000);
           }
         }
       });
 
-      if (activeLocalCandId) {
-        const cType = localCandidates.get(activeLocalCandId) || "";
-        routeType = cType === "relay" ? "TURN" : "P2P";
+      const activePair =
+        (selectedPairId ? candidatePairs.get(selectedPairId) : undefined) ||
+        nominatedPair ||
+        succeededPair;
+
+      if (activePair) {
+        if (typeof activePair.currentRoundTripTime === "number") {
+          rttMs = Math.round(activePair.currentRoundTripTime * 1000);
+        }
+        const localType = localCandidates.get(String(activePair.localCandidateId || "")) || "";
+        const remoteType = remoteCandidates.get(String(activePair.remoteCandidateId || "")) || "";
+
+        if (localType === "relay" || remoteType === "relay") {
+          routeType = "TURN";
+        } else if (
+          localType === "srflx" ||
+          localType === "prflx" ||
+          remoteType === "srflx" ||
+          remoteType === "prflx"
+        ) {
+          routeType = "STUN";
+        } else if (localType === "host" || remoteType === "host") {
+          routeType = "P2P";
+        }
       }
     } catch {}
 

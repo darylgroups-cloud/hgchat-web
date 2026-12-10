@@ -12,11 +12,10 @@ let activeClaimPromise: Promise<void> | null = null;
 let kickHandled = false;
 
 export function getDeviceId(): string {
-  let id = localStorage.getItem("hg_session_id") || localStorage.getItem("rg_device_id");
+  let id = localStorage.getItem("rg_device_id") || localStorage.getItem("hg_session_id");
   if (!id) {
-    id = crypto.randomUUID();
+    id = `web_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   }
-  localStorage.setItem("hg_session_id", id);
   localStorage.setItem("rg_device_id", id);
   return id;
 }
@@ -24,11 +23,10 @@ export function getDeviceId(): string {
 export function prepareNewSession(): string {
   kickHandled = false;
   activeClaimPromise = null;
-  const id = crypto.randomUUID();
-  localStorage.setItem("hg_session_id", id);
-  localStorage.setItem("rg_device_id", id);
+  const devId = getDeviceId();
+  localStorage.setItem("hg_session_id", crypto.randomUUID());
   localStorage.setItem(NEED_CLAIM_KEY, "1");
-  return id;
+  return devId;
 }
 
 export const rotateSessionId = prepareNewSession;
@@ -52,7 +50,6 @@ export function handleSessionKicked() {
   kickHandled = true;
   clearPendingClaim();
   localStorage.removeItem("hg_session_id");
-  localStorage.removeItem("rg_device_id");
   signOut(auth).catch(() => {});
   window.dispatchEvent(new CustomEvent("hg-session-kicked"));
 }
@@ -97,7 +94,6 @@ export async function logoutSession(): Promise<void> {
     (window as unknown as { HgAndroid?: { onLogout?: () => void } }).HgAndroid?.onLogout?.();
   } catch {}
   localStorage.removeItem("hg_session_id");
-  localStorage.removeItem("rg_device_id");
   await signOut(auth);
 }
 
@@ -164,17 +160,13 @@ export async function apiFetch<T = Record<string, unknown>>(
 
 export async function openChatSocket(chatId: string): Promise<WebSocket> {
   await ensureSessionClaimed();
-  const token = await resolveActiveAuthToken();
-  if (!token) throw new Error("Chưa đăng nhập");
-  const wsUrl = `${(API_ORIGIN || location.origin).replace(/^http/, "ws")}/ws/chat/${encodeURIComponent(chatId)}?token=${encodeURIComponent(token)}&device_id=${encodeURIComponent(getDeviceId())}`;
+  const wsUrl = `${(API_ORIGIN || location.origin).replace(/^http/, "ws")}/ws/chat/${encodeURIComponent(chatId)}`;
   return new WebSocket(wsUrl);
 }
 
-export async function openInboxSocket(): Promise<WebSocket> {
+export async function openInboxSocket(uid: string): Promise<WebSocket> {
   await ensureSessionClaimed();
-  const token = await resolveActiveAuthToken();
-  if (!token) throw new Error("Chưa đăng nhập");
-  const wsUrl = `${(API_ORIGIN || location.origin).replace(/^http/, "ws")}/ws/inbox?token=${encodeURIComponent(token)}&device_id=${encodeURIComponent(getDeviceId())}`;
+  const wsUrl = `${(API_ORIGIN || location.origin).replace(/^http/, "ws")}/ws/inbox?uid=${encodeURIComponent(uid)}&device_id=${encodeURIComponent(getDeviceId())}`;
   return new WebSocket(wsUrl);
 }
 

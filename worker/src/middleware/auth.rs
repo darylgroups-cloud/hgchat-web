@@ -198,7 +198,7 @@ pub async fn authenticate(req: &Request, env: &Env) -> std::result::Result<AuthC
         (true, false) => cf_ip.trim().to_string(),
         (true, true) => String::new(),
     };
-    let _ = db.prepare("ALTER TABLE devices ADD COLUMN ip_info TEXT DEFAULT ''").run().await;
+
     let dev_key = format!("{}_{}", user.id, device_id);
     let req_path = req.path();
     let is_claim_endpoint = req_path == "/api/session/claim";
@@ -284,36 +284,10 @@ pub async fn authenticate(req: &Request, env: &Env) -> std::result::Result<AuthC
                 .run()
                 .await;
         }
-    } else if req_path == "/api/session/claim" {
+    } else {
         let _ = db
-            .prepare("UPDATE users SET active_device_id = ?1, last_seen = ?2 WHERE id = ?3")
+            .prepare("UPDATE users SET last_seen = ?1 WHERE id = ?2")
             .bind(&[
-                JsValue::from_str(&device_id),
-                JsValue::from_f64(now as f64),
-                JsValue::from_str(&user.id),
-            ])
-            .map_err(|e| e.to_string())?
-            .run()
-            .await;
-        let _ = db
-            .prepare("UPDATE devices SET is_revoked = 1 WHERE user_id = ?1 AND id != ?2")
-            .bind(&[JsValue::from_str(&user.id), JsValue::from_str(&dev_key)])
-            .map_err(|e| e.to_string())?
-            .run()
-            .await;
-        let kick_payload = serde_json::json!({
-            "type": "session_kicked",
-            "active_device_id": device_id,
-            "device_name": device_name,
-            "ts": now
-        })
-        .to_string();
-        crate::notify_user_inbox(env, &user.id, &kick_payload).await;
-    } else if !device_id.is_empty() && device_id != "web-default" && user.active_device_id != device_id {
-        let _ = db
-            .prepare("UPDATE users SET active_device_id = ?1, last_seen = ?2 WHERE id = ?3")
-            .bind(&[
-                JsValue::from_str(&device_id),
                 JsValue::from_f64(now as f64),
                 JsValue::from_str(&user.id),
             ])
@@ -325,6 +299,7 @@ pub async fn authenticate(req: &Request, env: &Env) -> std::result::Result<AuthC
     Ok(AuthContext {
         user,
         device_id: dev_key,
+        raw_device_id: device_id,
         requires_2fa,
     })
 }

@@ -1,9 +1,28 @@
-import React, { useState } from "react";
-import { X, User, Clock, Shield, Smartphone, KeyRound, Lock, Check, BellRing, MapPin, FileText } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import {
+  X,
+  User,
+  Clock,
+  Shield,
+  Smartphone,
+  KeyRound,
+  Lock,
+  Check,
+  BellRing,
+  MapPin,
+  FileText,
+  Sun,
+  Moon,
+  ShieldCheck,
+  RefreshCw,
+} from "lucide-react";
 import { LegalModal } from "../../components/LegalModal";
 import { DeviceSession, UserProfile, UserSettings } from "../../types/chat";
 import { apiFetch } from "../../lib/api";
 import { isPushUserDisabled, sendTestPushNotification, subscribeWebPush, unsubscribeWebPush } from "../../lib/push";
+import { ensureIdentityKeyPair, resetAllRoomRatchetAndKeys } from "../../lib/e2ee";
+import { getDeviceId } from "../../lib/api";
+import { getThemeMode, setThemeMode, ThemeMode } from "../../lib/theme";
 
 interface SettingsModalProps {
   user: UserProfile;
@@ -20,9 +39,17 @@ const ToggleSwitch: React.FC<{ checked: boolean; onChange: (val: boolean) => voi
     role="switch"
     aria-checked={checked}
     onClick={() => onChange(!checked)}
-    className={`w-11 h-6 rounded-full transition p-0.5 shrink-0 ${checked ? "bg-sky-500" : "bg-slate-800 border border-slate-700"}`}
+    className={`w-11 h-6 rounded-full transition-all duration-200 p-0.5 shrink-0 hg-press ${
+      checked
+        ? "bg-indigo-500 shadow-[0_0_12px_rgba(99,102,241,0.45)]"
+        : "bg-white/[0.1] border border-white/[0.12]"
+    }`}
   >
-    <span className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-5" : "translate-x-0"}`} />
+    <span
+      className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform duration-200 ease-out ${
+        checked ? "translate-x-5" : "translate-x-0"
+      }`}
+    />
   </button>
 );
 
@@ -44,7 +71,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [whoCall, setWhoCall] = useState(settings?.who_can_call ?? "everyone");
   const [hideOnline, setHideOnline] = useState(settings?.hide_online_status ?? 0);
   const [gpsEnabled, setGpsEnabled] = useState(() => localStorage.getItem("rg_gps_disabled") !== "1");
-  const [pushEnabled, setPushEnabled] = useState(() => !isPushUserDisabled() && typeof Notification !== "undefined" && Notification.permission === "granted");
+  const [themeMode, setLocalThemeMode] = useState<ThemeMode>(() => getThemeMode());
+  const [pushEnabled, setPushEnabled] = useState(
+    () => !isPushUserDisabled() && typeof Notification !== "undefined" && Notification.permission === "granted"
+  );
+  const [e2eeHasCloudBackup, setE2eeHasCloudBackup] = useState(false);
 
   const [totpSecret, setTotpSecret] = useState("");
   const [totpCode, setTotpCode] = useState("");
@@ -52,6 +83,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [notice, setNotice] = useState("");
   const [legalTab, setLegalTab] = useState<"privacy" | "terms" | "tech" | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    ensureIdentityKeyPair().catch(() => {});
+    apiFetch<{ bundle: { public_key?: string } | null }>("/api/e2ee/keys/me")
+      .then((res) => {
+        setE2eeHasCloudBackup(Boolean(res.bundle?.public_key));
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleThemeChange = (mode: ThemeMode) => {
+    setLocalThemeMode(mode);
+    setThemeMode(mode);
+    setNotice(mode === "light" ? "Đã chuyển sang giao diện Sáng (Văn phòng)" : "Đã chuyển sang giao diện Tối");
+  };
 
   const handleToggleGps = (enabled: boolean) => {
     setGpsEnabled(enabled);
@@ -173,156 +219,237 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="HG CHAT" className="w-7 h-7 rounded-lg border border-sky-500/30 object-cover" />
-            <h2 className="font-bold text-white text-base">Cài đặt HG CHAT</h2>
+    <div
+      className="fixed inset-0 z-40 bg-black/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-hg-fade"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl rounded-3xl hg-modal-surface overflow-hidden flex flex-col max-h-[90vh] animate-hg-modal"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <img
+              src="/logo.png"
+              alt="HG CHAT"
+              className="w-8 h-8 rounded-xl border border-indigo-400/30 object-cover shadow-sm"
+            />
+            <div>
+              <h2 className="font-bold hg-text-main text-base leading-tight">Cài đặt HG CHAT</h2>
+              <p className="text-[11px] hg-text-muted">Tùy chỉnh tài khoản, giao diện & khóa bảo mật đầu cuối</p>
+            </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white">
-            <X className="w-5 h-5" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-full hg-btn-secondary flex items-center justify-center"
+            aria-label="Đóng"
+          >
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="flex border-b border-slate-800 bg-slate-950/50 px-4 gap-2 overflow-x-auto">
-          <button
-            onClick={() => setTab("profile")}
-            className={`py-3 px-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 shrink-0 ${
-              tab === "profile" ? "border-sky-500 text-sky-400" : "border-transparent text-slate-400"
-            }`}
-          >
-            <User className="w-4 h-4" /> Hồ sơ & Danh tính
-          </button>
-          <button
-            onClick={() => setTab("storage")}
-            className={`py-3 px-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 shrink-0 ${
-              tab === "storage" ? "border-sky-500 text-sky-400" : "border-transparent text-slate-400"
-            }`}
-          >
-            <Clock className="w-4 h-4" /> Lưu trữ & Riêng tư
-          </button>
-          <button
-            onClick={() => setTab("security")}
-            className={`py-3 px-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 shrink-0 ${
-              tab === "security" ? "border-sky-500 text-sky-400" : "border-transparent text-slate-400"
-            }`}
-          >
-            <Shield className="w-4 h-4" /> Thông báo & Bảo mật
-          </button>
+        {/* Segmented Tab Bar */}
+        <div className="px-5 pt-3.5 pb-1">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl hg-segmented">
+            <button
+              type="button"
+              onClick={() => setTab("profile")}
+              className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all hg-press ${
+                tab === "profile" ? "hg-tab-active" : "hg-text-muted hover:hg-text-main"
+              }`}
+            >
+              <User className="w-3.5 h-3.5" />
+              <span>Hồ sơ & Danh tính</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("storage")}
+              className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all hg-press ${
+                tab === "storage" ? "hg-tab-active" : "hg-text-muted hover:hg-text-main"
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>Giao diện & Lưu trữ</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("security")}
+              className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all hg-press ${
+                tab === "security" ? "hg-tab-active" : "hg-text-muted hover:hg-text-main"
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>Khóa E2EE & Bảo mật</span>
+            </button>
+          </div>
         </div>
 
+        {/* Body */}
         <div className="p-5 overflow-y-auto space-y-5 flex-1">
           {notice && (
-            <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs flex items-center gap-2">
-              <Check className="w-4 h-4 shrink-0" /> {notice}
+            <div className="px-3.5 py-2.5 rounded-2xl bg-indigo-500/12 border border-indigo-400/30 text-indigo-300 text-xs flex items-center gap-2 animate-hg-fade">
+              <Check className="w-4 h-4 shrink-0 text-indigo-400" />
+              <span>{notice}</span>
             </div>
           )}
 
           {tab === "profile" && (
             <div className="space-y-4">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Tên hiển thị</label>
-                <input
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-base sm:text-sm focus:border-sky-500 focus:outline-none"
-                />
+              <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1">
+                Thông tin hiển thị công khai
               </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Username định danh (@username)</label>
-                <input
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-base sm:text-sm font-mono text-sky-400 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Tiểu sử (Bio)</label>
-                <textarea
-                  rows={3}
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
-                  placeholder="Giới thiệu ngắn về bạn..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-base sm:text-sm focus:border-sky-500 focus:outline-none"
-                />
+              <div className="rounded-2xl hg-group-card p-4 space-y-4">
+                <div>
+                  <label className="block text-xs font-medium hg-text-sub mb-1.5">Tên hiển thị</label>
+                  <input
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl hg-input text-base sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium hg-text-sub mb-1.5">Username định danh (@username)</label>
+                  <input
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl hg-input text-base sm:text-sm font-mono text-indigo-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium hg-text-sub mb-1.5">Tiểu sử (Bio)</label>
+                  <textarea
+                    rows={3}
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder="Giới thiệu ngắn về bạn..."
+                    className="w-full px-3.5 py-2.5 rounded-xl hg-input text-base sm:text-sm resize-none"
+                  />
+                </div>
               </div>
             </div>
           )}
 
           {tab === "storage" && (
-            <div className="space-y-4">
+            <div className="space-y-5">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-2">
-                  Thời gian tự hủy tin nhắn mặc định cho cuộc trò chuyện mới
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { val: 1, label: "24 giờ (1 ngày)" },
-                    { val: 7, label: "7 ngày (1 tuần)" },
-                    { val: 29, label: "29 ngày (Tối đa)" },
-                  ].map((opt) => (
-                    <button
-                      key={opt.val}
-                      type="button"
-                      onClick={() => setRetentionDays(opt.val)}
-                      className={`py-2.5 px-3 rounded-xl border text-xs font-medium transition ${
-                        retentionDays === opt.val
-                          ? "bg-sky-600/20 border-sky-500 text-sky-300"
-                          : "bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1 mb-2">
+                  Giao diện & Tự hủy tin nhắn
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Ai được phép nhắn tin trước</label>
-                  <select
-                    value={whoMsg}
-                    onChange={(e) => setWhoMsg(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm"
-                  >
-                    <option value="everyone">Mọi người</option>
-                    <option value="contacts">Chỉ bạn bè đã kết bạn</option>
-                    <option value="nobody">Không ai</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Ai được phép gọi thoại / video</label>
-                  <select
-                    value={whoCall}
-                    onChange={(e) => setWhoCall(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm"
-                  >
-                    <option value="everyone">Mọi người</option>
-                    <option value="contacts">Chỉ bạn bè đã kết bạn</option>
-                    <option value="nobody">Không ai</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-2.5 pt-1">
-                <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-sm font-medium text-slate-200">Ẩn trạng thái Đang hoạt động (Online)</div>
-                    <div className="text-[11px] text-slate-400">Người khác sẽ không thấy chấm xanh khi bạn mở ứng dụng</div>
-                  </div>
-                  <ToggleSwitch checked={hideOnline === 1} onChange={(v) => setHideOnline(v ? 1 : 0)} />
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <MapPin className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
-                    <div>
-                      <div className="text-sm font-medium text-slate-200">Chia sẻ vị trí GPS</div>
-                      <div className="text-[11px] text-slate-400">Tắt để ẩn nút gửi tọa độ GPS trong khung nhắn tin</div>
+                <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
+                  <div className="p-4 space-y-2.5">
+                    <div className="text-xs font-medium hg-text-main">Chế độ giao diện hiển thị</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleThemeChange("dark")}
+                        className={`py-2.5 px-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 transition hg-press ${
+                          themeMode === "dark"
+                            ? "bg-indigo-500/15 border-indigo-400/50 text-indigo-300"
+                            : "hg-btn-secondary"
+                        }`}
+                      >
+                        <Moon className="w-4 h-4" /> Giao diện Tối (Mặc định)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleThemeChange("light")}
+                        className={`py-2.5 px-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 transition hg-press ${
+                          themeMode === "light"
+                            ? "bg-indigo-500/15 border-indigo-500 text-indigo-600"
+                            : "hg-btn-secondary"
+                        }`}
+                      >
+                        <Sun className="w-4 h-4" /> Giao diện Sáng (Văn phòng)
+                      </button>
                     </div>
                   </div>
-                  <ToggleSwitch checked={gpsEnabled} onChange={handleToggleGps} />
+
+                  <div className="p-4 space-y-2.5">
+                    <div className="text-xs font-medium hg-text-main">
+                      Thời gian tự hủy mặc định cho cuộc trò chuyện mới
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { val: 1, label: "24 giờ (1 ngày)" },
+                        { val: 7, label: "7 ngày (1 tuần)" },
+                        { val: 29, label: "29 ngày (Tối đa)" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.val}
+                          type="button"
+                          onClick={() => setRetentionDays(opt.val)}
+                          className={`py-2 px-3 rounded-xl border text-xs font-medium transition hg-press ${
+                            retentionDays === opt.val
+                              ? "bg-indigo-500/15 border-indigo-400/50 text-indigo-300"
+                              : "hg-btn-secondary"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1 mb-2">
+                  Quyền riêng tư & Tiện ích
+                </div>
+                <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
+                  <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs hg-text-muted mb-1.5">Ai được phép nhắn tin trước</label>
+                      <select
+                        value={whoMsg}
+                        onChange={(e) => setWhoMsg(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl hg-input text-xs font-medium"
+                      >
+                        <option value="everyone">Mọi người</option>
+                        <option value="contacts">Chỉ bạn bè đã kết bạn</option>
+                        <option value="nobody">Không ai</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs hg-text-muted mb-1.5">Ai được phép gọi thoại / video</label>
+                      <select
+                        value={whoCall}
+                        onChange={(e) => setWhoCall(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl hg-input text-xs font-medium"
+                      >
+                        <option value="everyone">Mọi người</option>
+                        <option value="contacts">Chỉ bạn bè đã kết bạn</option>
+                        <option value="nobody">Không ai</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="p-4 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-medium hg-text-main">Ẩn trạng thái Đang hoạt động (Online)</div>
+                      <div className="text-[11px] hg-text-muted mt-0.5">
+                        Người khác sẽ không thấy chấm xanh khi bạn mở ứng dụng
+                      </div>
+                    </div>
+                    <ToggleSwitch checked={hideOnline === 1} onChange={(v) => setHideOnline(v ? 1 : 0)} />
+                  </div>
+
+                  <div className="p-4 flex items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <div className="w-8 h-8 rounded-xl bg-sky-500/12 border border-sky-400/20 flex items-center justify-center shrink-0 mt-0.5">
+                        <MapPin className="w-4 h-4 text-sky-400" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-medium hg-text-main">Chia sẻ vị trí GPS</div>
+                        <div className="text-[11px] hg-text-muted mt-0.5">
+                          Tắt để ẩn nút gửi tọa độ GPS trong khung nhắn tin
+                        </div>
+                      </div>
+                    </div>
+                    <ToggleSwitch checked={gpsEnabled} onChange={handleToggleGps} />
+                  </div>
                 </div>
               </div>
             </div>
@@ -330,136 +457,223 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {tab === "security" && (
             <div className="space-y-5">
-              <div className="p-4 rounded-xl bg-slate-950 border border-sky-500/30 space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <BellRing className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <div>
-                      <div className="text-sm font-semibold text-white">Thông báo đẩy & Chuông cuộc gọi</div>
-                      <div className="text-[11px] text-slate-400">Bật/tắt nhận thông báo trên thiết bị này</div>
+              {/* Nhóm 1: Mã hóa đầu cuối */}
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1 mb-2">
+                  Mã hóa đầu cuối & Thông báo thiết bị
+                </div>
+                <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
+                  <div className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <div className="w-8 h-8 rounded-xl bg-emerald-500/12 border border-emerald-400/25 flex items-center justify-center shrink-0 mt-0.5">
+                          <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                        </div>
+                        <div>
+                          <div className="text-sm font-semibold hg-text-main">
+                            Mã hóa đầu cuối đa thiết bị (Per-Device E2EE)
+                          </div>
+                          <div className="text-[11px] hg-text-muted mt-0.5 leading-relaxed">
+                            Khóa riêng tư ECDH P-256 được khóa cứng trong trình duyệt này (không thể xuất ra ngoài) và tự động đồng bộ khóa phòng sang ứng dụng Android.
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-medium px-2.5 py-1 rounded-full shrink-0 bg-emerald-500/15 border border-emerald-400/25 text-emerald-300">
+                        {e2eeHasCloudBackup ? "Đã xác thực" : "Đang đồng bộ..."}
+                      </span>
                     </div>
-                  </div>
-                  <ToggleSwitch checked={pushEnabled} onChange={handleTogglePush} />
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-900">
-                  <span className="text-[11px] text-slate-400">Kiểm tra chuông màn hình khóa:</span>
-                  <button
-                    type="button"
-                    onClick={handleTestPush}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
-                  >
-                    Gửi thử thông báo
-                  </button>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-sky-400" />
-                    <span className="text-sm font-semibold text-white">Xác thực 2 lớp (TOTP 2FA)</span>
-                  </div>
-                  <span className={`text-xs px-2 py-0.5 rounded-full ${user.two_fa_enabled ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-slate-400"}`}>
-                    {user.two_fa_enabled ? "Đang bật" : "Chưa bật"}
-                  </span>
-                </div>
-
-                {!totpSecret ? (
-                  <button
-                    type="button"
-                    onClick={handleSetup2FA}
-                    className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white"
-                  >
-                    {user.two_fa_enabled ? "Tạo lại khóa bí mật 2FA mới" : "Thiết lập bảo mật 2FA"}
-                  </button>
-                ) : (
-                  <div className="space-y-2.5">
-                    <p className="text-xs text-slate-400">Nhập khóa bí mật này vào Google Authenticator / Authy:</p>
-                    <div className="p-2.5 rounded-lg bg-slate-900 font-mono text-xs text-amber-300 select-all break-all">
-                      {totpSecret}
+                    <div className="pl-11 flex flex-wrap items-center justify-between gap-2 text-[11px] hg-text-muted">
+                      <span>Mã định danh thiết bị này:</span>
+                      <code className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-emerald-300 font-mono">
+                        {getDeviceId()}
+                      </code>
                     </div>
-                    <div className="flex gap-2">
-                      <input
-                        maxLength={6}
-                        value={totpCode}
-                        onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ""))}
-                        placeholder="Nhập mã 6 số"
-                        className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm font-mono w-36"
-                      />
+                    <div className="pl-11 pt-1 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] hg-text-muted">
+                        Gặp lỗi giải mã tin nhắn? Làm mới cache khóa phiên:
+                      </span>
                       <button
                         type="button"
-                        onClick={handleEnable2FA}
-                        className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white"
+                        onClick={async () => {
+                          setNotice("Đang xóa cache khóa phiên & đồng bộ lại E2EE...");
+                          await resetAllRoomRatchetAndKeys();
+                          await ensureIdentityKeyPair().catch(() => {});
+                          window.dispatchEvent(new Event("hg_e2ee_keys_updated"));
+                          setNotice("Đã đồng bộ lại khóa E2EE! Các phòng chat sẽ tự giải mã lại.");
+                        }}
+                        className="h-8 px-3 rounded-lg hg-btn-secondary text-xs font-medium text-emerald-300 inline-flex items-center gap-1.5"
                       >
-                        Kích hoạt
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Đồng bộ lại khóa E2EE</span>
                       </button>
                     </div>
                   </div>
-                )}
-              </div>
 
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
-                <div className="flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-sky-400" />
-                  <span className="text-sm font-semibold text-white">Mã PIN khóa màn hình ứng dụng (6 số)</span>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="password"
-                    maxLength={6}
-                    value={pinInput}
-                    onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
-                    placeholder="Nhập 6 số (để trống để tắt)"
-                    className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm font-mono w-56"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSavePin}
-                    className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white"
-                  >
-                    Lưu PIN
-                  </button>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Smartphone className="w-4 h-4 text-sky-400" />
-                    <span className="text-sm font-semibold text-white">Thiết bị đang đăng nhập ({devices.length})</span>
+                  <div className="p-4 flex items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <div className="w-8 h-8 rounded-xl bg-indigo-500/12 border border-indigo-400/25 flex items-center justify-center shrink-0 mt-0.5">
+                        <BellRing className="w-4 h-4 text-indigo-400" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-medium hg-text-main">Thông báo đẩy & Chuông cuộc gọi</div>
+                        <div className="text-[11px] hg-text-muted mt-0.5">
+                          Bật/tắt nhận thông báo và kiểm tra chuông màn hình khóa
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleTestPush}
+                        className="h-8 px-3 rounded-lg hg-btn-secondary text-xs font-medium"
+                      >
+                        Gửi thử chuông
+                      </button>
+                      <ToggleSwitch checked={pushEnabled} onChange={handleTogglePush} />
+                    </div>
                   </div>
+                </div>
+              </div>
+
+              {/* Nhóm 2: Bảo mật tài khoản */}
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1 mb-2">
+                  Xác thực & Khóa ứng dụng
+                </div>
+                <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
+                  {/* TOTP 2FA */}
+                  <div className="p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-xl bg-amber-500/12 border border-amber-400/25 flex items-center justify-center shrink-0">
+                          <KeyRound className="w-4 h-4 text-amber-400" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium hg-text-main">Xác thực 2 lớp (TOTP 2FA)</span>
+                            <span
+                              className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${
+                                user.two_fa_enabled
+                                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-400/25"
+                                  : "bg-white/[0.06] hg-text-muted"
+                              }`}
+                            >
+                              {user.two_fa_enabled ? "Đang bật" : "Chưa bật"}
+                            </span>
+                          </div>
+                          <div className="text-[11px] hg-text-muted mt-0.5">
+                            Bảo vệ tài khoản bằng mã OTP 6 số khi đăng nhập mới
+                          </div>
+                        </div>
+                      </div>
+
+                      {!totpSecret && (
+                        <button
+                          type="button"
+                          onClick={handleSetup2FA}
+                          className="h-8 px-3.5 rounded-lg hg-btn-secondary text-xs font-medium shrink-0"
+                        >
+                          {user.two_fa_enabled ? "Tạo lại khóa" : "Thiết lập 2FA"}
+                        </button>
+                      )}
+                    </div>
+
+                    {totpSecret && (
+                      <div className="pl-11 space-y-2.5">
+                        <p className="text-xs hg-text-muted">Nhập khóa bí mật này vào Google Authenticator / Authy:</p>
+                        <div className="p-2.5 rounded-xl hg-input font-mono text-xs text-amber-300 select-all break-all">
+                          {totpSecret}
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            maxLength={6}
+                            value={totpCode}
+                            onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ""))}
+                            placeholder="Mã 6 số"
+                            className="h-9 px-3 rounded-xl hg-input text-xs font-mono w-32"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleEnable2FA}
+                            className="h-9 px-4 rounded-xl hg-btn-primary text-xs font-semibold"
+                          >
+                            Kích hoạt
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* PIN khóa màn hình */}
+                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-xl bg-sky-500/12 border border-sky-400/25 flex items-center justify-center shrink-0">
+                        <Lock className="w-4 h-4 text-sky-400" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-medium hg-text-main">Mã PIN khóa màn hình (6 số)</div>
+                        <div className="text-[11px] hg-text-muted mt-0.5">Để trống và bấm Lưu để tắt khóa PIN</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 pl-11 sm:pl-0">
+                      <input
+                        type="password"
+                        maxLength={6}
+                        value={pinInput}
+                        onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
+                        placeholder="••••••"
+                        className="h-8 px-3 rounded-lg hg-input text-xs font-mono w-28 text-center tracking-widest"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSavePin}
+                        className="h-8 px-3.5 rounded-lg hg-btn-secondary text-xs font-medium shrink-0"
+                      >
+                        Lưu PIN
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Nhóm 3: Thiết bị đang đăng nhập */}
+              <div>
+                <div className="flex items-center justify-between px-1 mb-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted flex items-center gap-1.5">
+                    <Smartphone className="w-3.5 h-3.5" /> Thiết bị đang đăng nhập ({devices.length})
+                  </span>
                   {devices.length > 1 && (
                     <button
                       type="button"
                       onClick={() => handleRevoke(undefined, true)}
-                      className="text-xs text-rose-400 hover:underline"
+                      className="text-[11px] font-medium text-rose-400 hover:underline"
                     >
                       Đăng xuất tất cả thiết bị khác
                     </button>
                   )}
                 </div>
-                <div className="space-y-2">
+                <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
                   {devices.map((d) => (
-                    <div key={d.id} className="flex items-center justify-between p-2.5 rounded-lg bg-slate-900 text-xs">
-                      <div className="space-y-0.5">
-                        <div>
-                          <span className="font-medium text-slate-200">{d.device_name}</span>
+                    <div key={d.id} className="px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium hg-text-main truncate">{d.device_name}</span>
                           {d.id === currentDeviceId && (
-                            <span className="ml-2 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 text-[10px] font-medium shrink-0">
                               Thiết bị này
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-[11px] hg-text-muted truncate">
                           {((d as unknown as { ip_info?: string }).ip_info || "Vị trí đang cập nhật")} • Hoạt động:{" "}
-                          {new Date((d.last_active || Date.now())).toLocaleString("vi-VN")}
+                          {new Date(d.last_active || Date.now()).toLocaleString("vi-VN")}
                         </div>
                       </div>
                       {d.id !== currentDeviceId && (
                         <button
                           type="button"
                           onClick={() => handleRevoke(d.id, false)}
-                          className="text-rose-400 hover:underline"
+                          className="h-7 px-2.5 rounded-lg text-[11px] font-medium text-rose-400 hover:bg-rose-500/10 transition shrink-0"
                         >
                           Thu hồi
                         </button>
@@ -472,26 +686,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
         </div>
 
-        <div className="px-4 py-2.5 border-t border-slate-800/80 bg-slate-950/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-          <span className="flex items-center gap-1.5"><FileText className="w-3.5 h-3.5 text-sky-400" /> Quy định & Giới thiệu:</span>
-          <div className="flex items-center gap-3 text-sky-400 font-medium">
-            <button type="button" onClick={() => setLegalTab("privacy")} className="hover:underline">Chính sách bảo mật</button>
-            <button type="button" onClick={() => setLegalTab("terms")} className="hover:underline">Điều khoản sử dụng</button>
-            <button type="button" onClick={() => setLegalTab("tech")} className="hover:underline">Công nghệ</button>
+        {/* Footer Legal + Actions */}
+        <div className="px-5 py-3.5 border-t border-white/[0.07] hg-glass-bar flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 text-[11px] hg-text-muted">
+            <span className="flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5 text-indigo-400" /> Quy định:
+            </span>
+            <button type="button" onClick={() => setLegalTab("privacy")} className="text-indigo-400 hover:underline font-medium">
+              Chính sách bảo mật
+            </button>
+            <button type="button" onClick={() => setLegalTab("terms")} className="text-indigo-400 hover:underline font-medium">
+              Điều khoản
+            </button>
+            <button type="button" onClick={() => setLegalTab("tech")} className="text-indigo-400 hover:underline font-medium">
+              Công nghệ
+            </button>
           </div>
-        </div>
 
-        <div className="p-4 border-t border-slate-800 flex justify-end gap-2 bg-slate-950/50">
-          <button onClick={onClose} className="px-4 py-2 rounded-xl text-xs text-slate-400 hover:text-white">
-            Đóng
-          </button>
-          <button
-            onClick={handleSaveAll}
-            disabled={saving}
-            className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white"
-          >
-            {saving ? "Đang lưu..." : "Lưu thay đổi"}
-          </button>
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 px-4 rounded-xl hg-btn-secondary text-xs font-medium"
+            >
+              Đóng
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveAll}
+              disabled={saving}
+              className="h-9 px-5 rounded-xl hg-btn-primary text-xs font-semibold disabled:opacity-60"
+            >
+              {saving ? "Đang lưu..." : "Lưu thay đổi"}
+            </button>
+          </div>
         </div>
       </div>
       {legalTab && <LegalModal initialTab={legalTab} onClose={() => setLegalTab(null)} />}
