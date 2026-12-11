@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const TARGET = process.env.HG_TARGET_URL || "https://hgchat.darylgroups.workers.dev";
+const TARGET = process.env.HG_TARGET_URL || "https://your-worker.workers.dev";
 const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 let passed = 0;

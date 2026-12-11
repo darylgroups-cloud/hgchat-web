@@ -1,7 +1,7 @@
 import tls from "node:tls";
 import crypto from "node:crypto";
 
-const HOST = "hgchat.darylgroups.workers.dev";
+const HOST = "your-worker.workers.dev";
 const ORIGIN = `https://${HOST}`;
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
 
