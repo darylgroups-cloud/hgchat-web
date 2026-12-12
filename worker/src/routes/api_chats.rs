@@ -1,8 +1,8 @@
 #![allow(unused_imports, dead_code)]
 use super::api::*;
 use crate::middleware::security::{
-    check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, validate_message_security,
-    validate_upload_security, verify_totp_code,
+    check_global_rate_limit, check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms,
+    validate_message_security, validate_upload_security, verify_totp_code,
 };
 use crate::models::{
     AcceptContactBody, AuthContext, ChatMemberInfo, ChatRow, ContactRow, MessageRow,
@@ -661,7 +661,7 @@ pub(super) async fn handle(
         }
 
         if segs.len() == 2 && segs[1] == "messages" && method == Method::Post {
-            if !check_rate_limit(&format!("msg:{}", ctx.user.id), 60, 60_000) {
+            if !check_global_rate_limit(&db, &format!("msg:{}", ctx.user.id), 60, 60_000).await {
                 return json_err(429, "Gui tin nhan qua nhanh, vui long cham lai", origin);
             }
             let chat = db

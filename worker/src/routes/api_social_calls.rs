@@ -1,8 +1,8 @@
 #![allow(unused_imports, dead_code)]
 use super::api::*;
 use crate::middleware::security::{
-    check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, validate_message_security,
-    validate_upload_security, verify_totp_code,
+    check_global_rate_limit, check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms,
+    validate_message_security, validate_upload_security, verify_totp_code,
 };
 use crate::models::{
     AcceptContactBody, AuthContext, ChatMemberInfo, ChatRow, ContactRow, MessageRow,
@@ -29,7 +29,7 @@ pub(super) async fn handle(
     let now = now_ms();
 
     if method == Method::Post && path == "/api/calls/ice-servers" {
-        if !check_rate_limit(&format!("turn:{}", ctx.user.id), 12, 60_000) {
+        if !check_global_rate_limit(&db, &format!("turn:{}", ctx.user.id), 12, 60_000).await {
             return json_err(
                 429,
                 "Yeu cau may chu cuoc goi qua nhanh, vui long cho giay lat",

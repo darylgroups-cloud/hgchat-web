@@ -75,12 +75,26 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .ok()
         .flatten()
         .unwrap_or_else(|| "unknown".to_string());
-    if middleware::security::is_ip_honeypot_banned(&client_ip) {
-        return json_err(403, "ACCESS_DENIED", &origin);
-    }
-    if middleware::security::is_honeypot_trap_path(&path) {
-        middleware::security::ban_ip_honeypot(&client_ip);
-        return json_err(403, "ACCESS_DENIED", &origin);
+    let is_static_asset =
+        path.starts_with("/assets/") || path == "/favicon.ico" || path == "/manifest.webmanifest";
+    if let Ok(sec_db) = env.d1("DB") {
+        if !is_static_asset
+            && middleware::security::is_ip_globally_banned(&sec_db, &client_ip).await
+        {
+            return json_err(403, "ACCESS_DENIED", &origin);
+        }
+        if middleware::security::is_honeypot_trap_path(&path) {
+            middleware::security::ban_ip_global(&sec_db, &client_ip, "honeypot", 900_000).await;
+            return json_err(403, "ACCESS_DENIED", &origin);
+        }
+    } else {
+        if middleware::security::is_ip_honeypot_banned(&client_ip) {
+            return json_err(403, "ACCESS_DENIED", &origin);
+        }
+        if middleware::security::is_honeypot_trap_path(&path) {
+            middleware::security::ban_ip_honeypot(&client_ip);
+            return json_err(403, "ACCESS_DENIED", &origin);
+        }
     }
 
     let is_ws = req
@@ -120,8 +134,15 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
     }
 
     if let Some(bot_reason) = middleware::security::is_blocked_bot_or_scanner(&req) {
-        let _ =
-            middleware::security::check_rate_limit(&format!("bot_ban:{}", client_ip), 1, 300_000);
+        if let Ok(sec_db) = env.d1("DB") {
+            middleware::security::ban_ip_global(&sec_db, &client_ip, bot_reason, 300_000).await;
+        } else {
+            let _ = middleware::security::check_rate_limit(
+                &format!("bot_ban:{}", client_ip),
+                1,
+                300_000,
+            );
+        }
         return json_err(403, bot_reason, &origin);
     }
 
@@ -291,6 +312,7 @@ async fn scheduled(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
     };
     let now = now_ms();
     let orphan_cutoff = now - 86_400_000;
+    middleware::security::cleanup_expired_security_records(&db).await;
 
     if let Ok(stmt) = db
         .prepare("SELECT media_key FROM media_files WHERE (expires_at > 0 AND expires_at <= ?1) OR (is_attached = 0 AND created_at <= ?2) LIMIT 100")

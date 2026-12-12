@@ -1,8 +1,8 @@
 #![allow(unused_imports, dead_code)]
 use super::api::*;
 use crate::middleware::security::{
-    check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, validate_message_security,
-    validate_upload_security, verify_totp_code,
+    check_global_rate_limit, check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms,
+    validate_message_security, validate_upload_security, verify_totp_code,
 };
 use crate::models::{
     AcceptContactBody, AuthContext, ChatMemberInfo, ChatRow, ContactRow, MessageRow,
@@ -85,6 +85,13 @@ pub(super) async fn handle(
     }
 
     if method == Method::Get && path == "/api/e2ee/backup" {
+        if !check_global_rate_limit(&db, &format!("vault_r:{}", ctx.user.id), 30, 300_000).await {
+            return json_err(
+                429,
+                "Truy cap ban sao luu qua nhanh, vui long cho giay lat",
+                origin,
+            );
+        }
         let row = db
             .prepare("SELECT user_id, encrypted_vault, key_salt, kdf, vault_version, room_count, updated_at FROM e2ee_key_backups WHERE user_id = ?1")
             .bind(&[JsValue::from_str(&ctx.user.id)])?
@@ -97,6 +104,13 @@ pub(super) async fn handle(
     }
 
     if method == Method::Put && path == "/api/e2ee/backup" {
+        if !check_global_rate_limit(&db, &format!("vault_w:{}", ctx.user.id), 15, 300_000).await {
+            return json_err(
+                429,
+                "Sao luu khoa qua nhanh, vui long thu lai sau it phut",
+                origin,
+            );
+        }
         let Ok(body) = req.json::<UpsertKeyBackupBody>().await else {
             return json_err(400, "Du lieu sao luu khoa E2EE khong hop le", origin);
         };
@@ -207,7 +221,7 @@ pub(super) async fn handle(
     }
 
     if method == Method::Post && path == "/api/2fa/verify" {
-        if !check_rate_limit(&format!("2fa:{}", ctx.user.id), 6, 300_000) {
+        if !check_global_rate_limit(&db, &format!("2fa:{}", ctx.user.id), 6, 300_000).await {
             return json_err(
                 429,
                 "Nhap sai qua nhieu lan, khoa thu 2FA trong 5 phut",

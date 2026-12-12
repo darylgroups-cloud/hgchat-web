@@ -1,15 +1,18 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use hmac::{Hmac, Mac};
+use serde_json::Value;
 use sha1::Sha1;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use worker::{Env, Headers, Request, Response, Result};
+use wasm_bindgen::JsValue;
+use worker::{D1Database, Env, Headers, Request, Response, Result};
 
 type HmacSha1 = Hmac<Sha1>;
 
 thread_local! {
     static RATE_BUCKETS: RefCell<HashMap<String, (i64, u32)>> = RefCell::new(HashMap::new());
     static HONEYPOT_BANS: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
+    static CLEAN_IP_CACHE: RefCell<HashMap<String, i64>> = RefCell::new(HashMap::new());
 }
 
 pub fn now_ms() -> i64 {
@@ -477,4 +480,142 @@ pub fn ban_ip_honeypot(ip: &str) {
 pub fn is_ip_honeypot_banned(ip: &str) -> bool {
     let now = worker::Date::now().as_millis();
     HONEYPOT_BANS.with(|m| m.borrow().get(ip).copied().unwrap_or(0) > now)
+}
+
+pub async fn check_global_rate_limit(
+    db: &D1Database,
+    key: &str,
+    max_hits: u32,
+    window_ms: i64,
+) -> bool {
+    if !check_rate_limit(key, max_hits, window_ms) {
+        return false;
+    }
+    let now = now_ms();
+    let expires_at = now + window_ms;
+    let stmt = match db
+        .prepare(
+            "INSERT INTO security_rate_limits (rate_key, window_start, hits, expires_at)              VALUES (?1, ?2, 1, ?3)              ON CONFLICT(rate_key) DO UPDATE SET                window_start = CASE WHEN (?2 - security_rate_limits.window_start) >= ?4 THEN ?2 ELSE security_rate_limits.window_start END,                hits = CASE WHEN (?2 - security_rate_limits.window_start) >= ?4 THEN 1 ELSE security_rate_limits.hits + 1 END,                expires_at = CASE WHEN (?2 - security_rate_limits.window_start) >= ?4 THEN ?3 ELSE security_rate_limits.expires_at END              RETURNING hits",
+        )
+        .bind(&[
+            JsValue::from_str(key),
+            JsValue::from_f64(now as f64),
+            JsValue::from_f64(expires_at as f64),
+            JsValue::from_f64(window_ms as f64),
+        ]) {
+        Ok(s) => s,
+        Err(_) => return true,
+    };
+    match stmt.first::<Value>(None).await {
+        Ok(Some(row)) => {
+            let hits = row.get("hits").and_then(|v| v.as_i64()).unwrap_or(1);
+            hits <= max_hits as i64
+        }
+        _ => true,
+    }
+}
+
+pub async fn ban_ip_global(db: &D1Database, ip: &str, reason: &str, duration_ms: i64) {
+    let clean_ip = ip.trim();
+    if clean_ip.is_empty() || clean_ip == "unknown" {
+        return;
+    }
+    let now = now_ms();
+    let until = now + duration_ms.max(60_000);
+    HONEYPOT_BANS.with(|m| {
+        let mut map = m.borrow_mut();
+        if map.len() > 2048 {
+            let now_u64 = now.max(0) as u64;
+            map.retain(|_, exp| *exp > now_u64);
+        }
+        map.insert(clean_ip.to_string(), until.max(0) as u64);
+    });
+    CLEAN_IP_CACHE.with(|m| {
+        m.borrow_mut().remove(clean_ip);
+    });
+    if let Ok(stmt) = db
+        .prepare(
+            "INSERT INTO security_ip_bans (ip, reason, banned_until, updated_at)              VALUES (?1, ?2, ?3, ?4)              ON CONFLICT(ip) DO UPDATE SET                reason = excluded.reason,                banned_until = MAX(security_ip_bans.banned_until, excluded.banned_until),                updated_at = excluded.updated_at",
+        )
+        .bind(&[
+            JsValue::from_str(clean_ip),
+            JsValue::from_str(reason),
+            JsValue::from_f64(until as f64),
+            JsValue::from_f64(now as f64),
+        ])
+    {
+        let _ = stmt.run().await;
+    }
+}
+
+pub async fn is_ip_globally_banned(db: &D1Database, ip: &str) -> bool {
+    let clean_ip = ip.trim();
+    if clean_ip.is_empty() || clean_ip == "unknown" {
+        return false;
+    }
+    if is_ip_honeypot_banned(clean_ip) {
+        return true;
+    }
+    let now = now_ms();
+    let cached_clean =
+        CLEAN_IP_CACHE.with(|m| m.borrow().get(clean_ip).copied().unwrap_or(0) > now);
+    if cached_clean {
+        return false;
+    }
+    let stmt = match db
+        .prepare("SELECT banned_until FROM security_ip_bans WHERE ip = ?1 AND banned_until > ?2")
+        .bind(&[JsValue::from_str(clean_ip), JsValue::from_f64(now as f64)])
+    {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    if let Ok(Some(row)) = stmt.first::<Value>(None).await {
+        let until = row
+            .get("banned_until")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(now + 60_000);
+        HONEYPOT_BANS.with(|m| {
+            m.borrow_mut()
+                .insert(clean_ip.to_string(), until.max(0) as u64);
+        });
+        return true;
+    }
+    CLEAN_IP_CACHE.with(|m| {
+        let mut map = m.borrow_mut();
+        if map.len() > 4096 {
+            map.retain(|_, exp| *exp > now);
+        }
+        map.insert(clean_ip.to_string(), now + 15_000);
+    });
+    false
+}
+
+pub async fn cleanup_expired_security_records(db: &D1Database) {
+    let now = now_ms();
+    if let Ok(stmt) = db
+        .prepare("DELETE FROM security_rate_limits WHERE expires_at <= ?1")
+        .bind(&[JsValue::from_f64(now as f64)])
+    {
+        let _ = stmt.run().await;
+    }
+    if let Ok(stmt) = db
+        .prepare("DELETE FROM security_ip_bans WHERE banned_until <= ?1")
+        .bind(&[JsValue::from_f64(now as f64)])
+    {
+        let _ = stmt.run().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn honeypot_trap_detection_blocks_scanner_paths() {
+        assert!(is_honeypot_trap_path("/.env"));
+        assert!(is_honeypot_trap_path("/wp-login.php"));
+        assert!(is_honeypot_trap_path("/phpinfo.php"));
+        assert!(!is_honeypot_trap_path("/api/chats"));
+        assert!(!is_honeypot_trap_path("/ws/inbox"));
+    }
 }
