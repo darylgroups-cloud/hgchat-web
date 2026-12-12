@@ -46,11 +46,12 @@ Real-time end-to-end encrypted messaging and WebRTC audio/video calling platform
 
 ## Project Structure
 
-- `src/App.tsx` — Real-time chat orchestration, message actions, and E2EE status indicators (`verified`, `pending`, `key_changed`).
+- `src/App.tsx` & `src/components/` — Main UI shell and modular views (`AppSidebar`, `ChatMainArea`, `ChatHeader`, `ChatMessageList`, `ChatComposer`, `RoomDrawer`, `SafetyModal`).
+- `src/hooks/useChatRealtime.ts` & `src/hooks/useAppActions.ts` — Real-time Inbox/ChatRoom WebSocket orchestration, E2EE status sync (`verified`, `pending`, `key_changed`), offline outbox flush, and message actions.
 - `src/lib/e2ee.ts` — Multi-device E2EE (v1–v3), atomic ratchet state commit, `evictRoomKey`, and `resetAllRoomRatchetAndKeys`.
 - `src/features/settings/SettingsModal.tsx` — Theme, disappearing messages, TOTP 2FA, 6-digit PIN, session management, and E2EE key re-sync.
-- `src/features/call/CallModal.tsx` — 1-to-1 WebRTC audio/video calling via Durable Objects signaling.
-- `worker/src/routes/` & `worker/src/realtime/` — REST APIs, E2EE device key & room envelope distribution, and WebSocket room handler.
+- `src/features/call/` — Modular 1-to-1 and group WebRTC/SFU audio & video calling (`CallModal.tsx`, `CallModalView.tsx`, `SfuVideoTile.tsx`, `callHelpers.ts`).
+- `worker/src/routes/`, `worker/src/push.rs` & `worker/src/realtime/` — Modular REST APIs (`api.rs`, `api_account.rs`, `api_chats.rs`, `api_media.rs`, `api_social_calls.rs`), E2EE push preview masking & FCM/WebPush delivery (`push.rs`), and Durable Object WebSocket rooms.
 - `migrations/` — D1 schema migrations including per-device E2EE key tables (`0101`–`0103`).
 
 ## License

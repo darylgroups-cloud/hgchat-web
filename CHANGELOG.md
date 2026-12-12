@@ -1,6 +1,19 @@
 # Nhật ký cập nhật HG CHAT (Web & Worker)
 
 <!-- HGCHAT_WEB_CHANGELOG_20261210_START -->
+## [2026-12-12] — Tái cấu trúc mô-đun Web, Worker & Chuẩn hóa định dạng Rust
+### Tái cấu trúc & Tối ưu (Refactored)
+- **Tách nhỏ giao diện & điều phối Web (`src/`):** Tách `src/App.tsx` (3.813 → 1.269 dòng) sang `src/hooks/useChatRealtime.ts` (điều phối WebSocket Inbox/ChatRoom, đồng bộ E2EE & outbox), `src/hooks/useAppActions.ts`, `src/lib/appHelpers.ts` và các component giao diện trong `src/components/`.
+- **Tách mô-đun cuộc gọi (`src/features/call/`):** Tách `CallModal.tsx` sang `CallModalView.tsx`, `SfuVideoTile.tsx` và `callHelpers.ts`.
+- **Tách tầng Route khỏi Service trên Edge Worker (`worker/src/`):** Chia `routes/api.rs` (2.757 → 414 dòng) thành `api_account.rs`, `api_chats.rs`, `api_media.rs`, `api_social_calls.rs`; chuyển logic nhận diện tiền tố `hg_e2ee:` và định dạng thông báo đẩy (`format_message_preview`, `build_message_push_payload`) sang `worker/src/push.rs`.
+- **Định dạng chuẩn Rust:** Chuẩn hóa toàn bộ 12 file nguồn trong `worker/src/` bằng `cargo fmt`.
+
+### Lịch sử commit gần nhất
+- `f30d436` (2026-12-12) — Format Rust worker codebase with cargo fmt
+- `869fed0` (2026-12-12) — Extract realtime socket and E2EE orchestration into useChatRealtime hook
+- `d7cca8c` (2026-12-12) — Move E2EE push preview formatting into push service
+- `aa9ece3` (2026-12-12) — Refactor Web frontend and Cloudflare Worker routes into modular files
+
 ## [2026-12-10] — Gia cố E2EE v3 Forward Secrecy & Công cụ đồng bộ khóa Web
 
 ### Tính năng mới (Added)
