@@ -15,12 +15,13 @@ import {
   Moon,
   ShieldCheck,
   RefreshCw,
+  Copy,
 } from "lucide-react";
 import { LegalModal } from "../../components/LegalModal";
 import { DeviceSession, UserProfile, UserSettings } from "../../types/chat";
 import { apiFetch } from "../../lib/api";
 import { isPushUserDisabled, sendTestPushNotification, subscribeWebPush, unsubscribeWebPush } from "../../lib/push";
-import { ensureIdentityKeyPair, resetAllRoomRatchetAndKeys } from "../../lib/e2ee";
+import { backupRoomKeysToCloudVault, ensureIdentityKeyPair, fetchCloudKeyVaultStatus, generateRecoveryKey, resetAllRoomRatchetAndKeys, restoreRoomKeysFromCloudVault } from "../../lib/e2ee";
 import { getDeviceId } from "../../lib/api";
 import { getThemeMode, setThemeMode, ThemeMode } from "../../lib/theme";
 
@@ -76,6 +77,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     () => !isPushUserDisabled() && typeof Notification !== "undefined" && Notification.permission === "granted"
   );
   const [e2eeHasCloudBackup, setE2eeHasCloudBackup] = useState(false);
+  const [vaultHasBackup, setVaultHasBackup] = useState(false);
+  const [vaultRoomCount, setVaultRoomCount] = useState(0);
+  const [vaultPassphrase, setVaultPassphrase] = useState("");
+  const [vaultBusy, setVaultBusy] = useState(false);
 
   const [totpSecret, setTotpSecret] = useState("");
   const [totpCode, setTotpCode] = useState("");
@@ -89,6 +94,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     apiFetch<{ bundle: { public_key?: string } | null }>("/api/e2ee/keys/me")
       .then((res) => {
         setE2eeHasCloudBackup(Boolean(res.bundle?.public_key));
+      })
+      .catch(() => {});
+    fetchCloudKeyVaultStatus()
+      .then((st) => {
+        setVaultHasBackup(st.hasBackup);
+        setVaultRoomCount(st.roomCount);
       })
       .catch(() => {});
   }, []);
@@ -506,6 +517,102 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <RefreshCw className="w-3.5 h-3.5" />
                         <span>Đồng bộ lại khóa E2EE</span>
                       </button>
+                    </div>
+
+                    <div className="pl-11 pt-3 border-t border-white/[0.06] space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-semibold hg-text-main flex items-center gap-1.5">
+                          <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Sao lưu & Khôi phục tin cũ (Cloud Key Vault)</span>
+                        </div>
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] text-emerald-300">
+                          {vaultHasBackup ? `Đã sao lưu (${vaultRoomCount} khóa phòng)` : "Chưa sao lưu"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] hg-text-muted leading-relaxed">
+                        Mã hóa bộ khóa phòng bằng mã <code className="text-emerald-300">HGK1-</code> (Zero-Knowledge). Đổi máy, thoát tài khoản hoặc cài lại chỉ cần nhập lại mã này để đọc ngay tin nhắn cũ.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          type="text"
+                          value={vaultPassphrase}
+                          onChange={(e) => setVaultPassphrase(e.target.value)}
+                          placeholder="Nhập mã HGK1-... hoặc mật khẩu (tối thiểu 12 ký tự)"
+                          className="flex-1 min-w-[200px] h-9 px-3 rounded-xl bg-black/25 border border-white/[0.1] text-xs font-mono hg-text-main outline-none focus:border-emerald-400/50"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setVaultPassphrase(generateRecoveryKey())}
+                          className="h-9 px-3 rounded-xl hg-btn-secondary text-xs font-medium text-emerald-300"
+                        >
+                          Tạo mã HGK1-
+                        </button>
+                        {vaultPassphrase.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(vaultPassphrase.trim()).catch(() => {});
+                              setNotice("Đã sao chép mã khôi phục HGK1- vào bộ nhớ tạm. Hãy cất giữ nơi an toàn!");
+                            }}
+                            className="h-9 px-2.5 rounded-xl hg-btn-secondary text-xs font-medium hg-text-main inline-flex items-center gap-1"
+                            title="Sao chép mã khôi phục"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={vaultBusy}
+                          onClick={async () => {
+                            if (vaultPassphrase.trim().length < 12) {
+                              setNotice("Vui lòng nhập hoặc tạo mã HGK1- dài tối thiểu 12 ký tự.");
+                              return;
+                            }
+                            setVaultBusy(true);
+                            setNotice("Đang mã hóa và sao lưu khóa phòng lên Cloud Key Vault...");
+                            try {
+                              const res = await backupRoomKeysToCloudVault(vaultPassphrase);
+                              setVaultHasBackup(true);
+                              setVaultRoomCount(res.roomCount);
+                              setNotice(`Đã sao lưu an toàn ${res.roomCount} khóa phòng lên đám mây! Hãy lưu kỹ mã HGK1-.`);
+                            } catch (err) {
+                              setNotice(err instanceof Error ? err.message : "Không thể sao lưu khóa E2EE.");
+                            } finally {
+                              setVaultBusy(false);
+                            }
+                          }}
+                          className="h-8 px-3 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-50"
+                        >
+                          Sao lưu khóa lên đám mây
+                        </button>
+                        <button
+                          type="button"
+                          disabled={vaultBusy}
+                          onClick={async () => {
+                            if (vaultPassphrase.trim().length < 12) {
+                              setNotice("Vui lòng nhập đúng mã HGK1- hoặc mật khẩu khôi phục đã lưu.");
+                              return;
+                            }
+                            setVaultBusy(true);
+                            setNotice("Đang giải mã Cloud Key Vault và khôi phục lịch sử tin nhắn...");
+                            try {
+                              const res = await restoreRoomKeysFromCloudVault(vaultPassphrase);
+                              window.dispatchEvent(new Event("hg_e2ee_keys_updated"));
+                              onRefresh();
+                              setNotice(`Đã khôi phục thành công ${res.restoredCount} khóa phòng! Các tin nhắn cũ sẽ tự giải mã ngay.`);
+                            } catch (err) {
+                              setNotice(err instanceof Error ? err.message : "Không thể khôi phục khóa E2EE.");
+                            } finally {
+                              setVaultBusy(false);
+                            }
+                          }}
+                          className="h-8 px-3 rounded-lg hg-btn-secondary text-xs font-medium text-sky-300 disabled:opacity-50"
+                        >
+                          Khôi phục tin cũ
+                        </button>
+                      </div>
                     </div>
                   </div>
 

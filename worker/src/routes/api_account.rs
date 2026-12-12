@@ -84,6 +84,71 @@ pub(super) async fn handle(
         );
     }
 
+    if method == Method::Get && path == "/api/e2ee/backup" {
+        let row = db
+            .prepare("SELECT user_id, encrypted_vault, key_salt, kdf, vault_version, room_count, updated_at FROM e2ee_key_backups WHERE user_id = ?1")
+            .bind(&[JsValue::from_str(&ctx.user.id)])?
+            .first::<Value>(None)
+            .await?;
+        return json_ok(
+            &serde_json::json!({ "ok": true, "has_backup": row.is_some(), "backup": row }),
+            origin,
+        );
+    }
+
+    if method == Method::Put && path == "/api/e2ee/backup" {
+        let Ok(body) = req.json::<UpsertKeyBackupBody>().await else {
+            return json_err(400, "Du lieu sao luu khoa E2EE khong hop le", origin);
+        };
+        let encrypted_vault = body.encrypted_vault.trim();
+        let key_salt = body.key_salt.trim();
+        let kdf = body
+            .kdf
+            .as_deref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("pbkdf2-sha256-600000");
+        let vault_ver = body.vault_version.unwrap_or(3).max(1);
+        let room_count = body.room_count.unwrap_or(0).max(0);
+        if encrypted_vault.is_empty()
+            || encrypted_vault.len() > 200_000
+            || key_salt.is_empty()
+            || key_salt.len() > 256
+            || kdf.len() > 64
+        {
+            return json_err(400, "Kich thuoc goi sao luu E2EE khong hop le", origin);
+        }
+        db.prepare("INSERT INTO e2ee_key_backups (user_id, encrypted_vault, key_salt, kdf, vault_version, room_count, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(user_id) DO UPDATE SET encrypted_vault = excluded.encrypted_vault, key_salt = excluded.key_salt, kdf = excluded.kdf, vault_version = excluded.vault_version, room_count = excluded.room_count, updated_at = excluded.updated_at")
+            .bind(&[
+                JsValue::from_str(&ctx.user.id),
+                JsValue::from_str(encrypted_vault),
+                JsValue::from_str(key_salt),
+                JsValue::from_str(kdf),
+                JsValue::from_f64(vault_ver as f64),
+                JsValue::from_f64(room_count as f64),
+                JsValue::from_f64(now as f64),
+            ])?
+            .run()
+            .await?;
+        return json_ok(
+            &serde_json::json!({
+                "ok": true,
+                "vault_version": vault_ver,
+                "room_count": room_count,
+                "updated_at": now
+            }),
+            origin,
+        );
+    }
+
+    if method == Method::Delete && path == "/api/e2ee/backup" {
+        db.prepare("DELETE FROM e2ee_key_backups WHERE user_id = ?1")
+            .bind(&[JsValue::from_str(&ctx.user.id)])?
+            .run()
+            .await?;
+        return json_ok(&serde_json::json!({ "ok": true }), origin);
+    }
+
     if method == Method::Post && path == "/api/e2ee/keys/batch" {
         let Ok(body) = req.json::<BatchPublicKeysBody>().await else {
             return json_err(400, "Danh sach user_ids khong hop le", origin);

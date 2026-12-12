@@ -153,6 +153,18 @@ pub(super) struct UpsertIdentityKeyBody {
     pub(super) key_version: Option<i64>,
 }
 
+#[derive(Debug, Deserialize)]
+pub(super) struct UpsertKeyBackupBody {
+    pub(super) encrypted_vault: String,
+    pub(super) key_salt: String,
+    #[serde(default)]
+    pub(super) kdf: Option<String>,
+    #[serde(default)]
+    pub(super) vault_version: Option<i64>,
+    #[serde(default)]
+    pub(super) room_count: Option<i64>,
+}
+
 #[derive(Deserialize)]
 pub(super) struct BatchPublicKeysBody {
     pub(super) user_ids: Vec<String>,

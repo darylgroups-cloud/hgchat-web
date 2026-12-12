@@ -1,0 +1,14 @@
+{
+  "version": "vault-v3-cross-platform-1",
+  "passphrase": "HGK1-TEST-VECT-OR01-2026-SAFE",
+  "iterations": 600000,
+  "aad": "hg_vault:v3",
+  "keySaltB64": "AQIDBAUGBwgJCgsMDQ4PEA==",
+  "derivedKeyB64": "st+HBVANOJJGbA/Rwu/HkOy8+MLWvTxK6WmYivO438Q=",
+  "ivHex": "a0a1a2a3a4a5a6a7a8a9aaab",
+  "rooms": {
+    "chat_alpha_01:v1": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8=",
+    "chat_beta_02:v2": "qgG7AswD3QTuBf8GEQciCDMJRApVC2YMdw2IDpkPABA="
+  },
+  "encryptedVault": "v3:pbkdf2:oKGio6Slpqeoqaqr:T3znyMMQpdOhIbNYt3BaKiPGeqp5wQv1wtGSgUNWHoMZDPaHjq4YRO+o2onAj2KEtEoUulAMQZLyUyAkGWP9KgoLGloQ3+A+GSrDy+l1sHNfNDnI/OdUOYPRuBaqpywRvffAtREfg3wI45sAX6ANsnnjl8gy8CEYeG/YVItxXWWM8BggWh9Fbx2PgZ2Y2oNvEyFwAoBxUMTiyfNY/NEgrhZ2GjQ="
+}

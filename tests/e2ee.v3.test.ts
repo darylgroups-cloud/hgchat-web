@@ -1,12 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import vectors from "./vectors/e2ee_v3_vectors.json";
+import vaultVector from "./vectors/vault_v3_vectors.json";
 
 vi.mock("../src/lib/api", () => ({
   apiFetch: vi.fn(),
   getDeviceId: () => "test-dev-web",
 }));
 
-import { deriveInitialSenderChainKey, ratchetStep } from "../src/lib/e2ee";
+import {
+  decryptRoomKeysVaultV3,
+  deriveInitialSenderChainKey,
+  deriveVaultKeyPbkdf2,
+  encryptRoomKeysVaultV3,
+  generateRecoveryKey,
+  ratchetStep,
+} from "../src/lib/e2ee";
 
 const hexToBytes = (hex: string): Uint8Array => {
   const out = new Uint8Array(hex.length / 2);
@@ -86,5 +94,34 @@ describe("E2EE v3 Cross-Platform Vectors (Web)", () => {
 
       ck = new Uint8Array(nextChainKey);
     }
+  });
+
+  it("matches Cloud Key Vault HGK1- v3 PBKDF2 derivation, encrypt, decrypt, and wrong-key guard", async () => {
+    const salt = b64ToBytes(vaultVector.keySaltB64);
+    const derived = await deriveVaultKeyPbkdf2(vaultVector.passphrase, salt, vaultVector.iterations);
+    expect(bytesToB64(derived)).toBe(vaultVector.derivedKeyB64);
+
+    const decrypted = await decryptRoomKeysVaultV3(
+      vaultVector.encryptedVault,
+      vaultVector.keySaltB64,
+      vaultVector.passphrase
+    );
+    expect(decrypted).toEqual(vaultVector.rooms);
+
+    const encOut = await encryptRoomKeysVaultV3(
+      vaultVector.rooms,
+      vaultVector.passphrase,
+      salt,
+      hexToBytes(vaultVector.ivHex)
+    );
+    expect(encOut.encrypted_vault).toBe(vaultVector.encryptedVault);
+
+    await expect(
+      decryptRoomKeysVaultV3(vaultVector.encryptedVault, vaultVector.keySaltB64, "HGK1-WRONG-PASS-9999")
+    ).rejects.toThrow();
+
+    const genKey = generateRecoveryKey();
+    expect(genKey.startsWith("HGK1-")).toBe(true);
+    expect(genKey.length).toBeGreaterThanOrEqual(20);
   });
 });

@@ -935,27 +935,40 @@ export async function decryptMessageForChat(chatId: string, content: string, all
       const roomKey = await getOrCreateRoomKey(chatId, undefined, ver);
       if (!roomKey) return "[Tin nhắn mã hóa E2EE — đang chờ đồng bộ khóa từ thiết bị khác]";
       const state = await ksGet<{ idx: number; ckB64: string }>(chainId);
-      let curIdx = 0;
+      const hasState = Boolean(state && typeof state.idx === "number" && state.ckB64);
+      let curIdx = hasState ? state!.idx : 0;
+      const isHistoricalBackfill = hasState && idx < curIdx;
       let ckBytes: Uint8Array;
-      if (state && typeof state.idx === "number" && state.ckB64) {
-        curIdx = state.idx;
-        ckBytes = base64ToBytes(state.ckB64);
+      if (isHistoricalBackfill) {
+        if (idx > 10000) {
+          return "[Khóa phiên nhắn tin đã xoay (Forward Secrecy)]";
+        }
+        curIdx = 0;
+        ckBytes = await deriveInitialSenderChainKey(roomKey, chatId, ver, senderUid, senderDev);
+      } else if (hasState) {
+        ckBytes = base64ToBytes(state!.ckB64);
       } else {
         ckBytes = await deriveInitialSenderChainKey(roomKey, chatId, ver, senderUid, senderDev);
       }
-      if (idx < curIdx || idx - curIdx > 2048) {
+      if (!isHistoricalBackfill && (idx < curIdx || idx - curIdx > 10000)) {
+        ckBytes.fill(0);
         return "[Khóa phiên nhắn tin đã xoay (Forward Secrecy)]";
       }
+      const cacheFromIdx = idx - curIdx > 64 ? idx - 64 : curIdx;
       while (curIdx <= idx) {
         const step = await ratchetStep(ckBytes, curIdx);
         const stepMkB64 = bytesToBase64(step.messageKey);
-        pendingMks.push([`${MK_V3_PREFIX}${chatId}:${ver}:${senderUid}:${senderDev}:${curIdx}`, stepMkB64]);
+        if (curIdx >= cacheFromIdx) {
+          pendingMks.push([`${MK_V3_PREFIX}${chatId}:${ver}:${senderUid}:${senderDev}:${curIdx}`, stepMkB64]);
+        }
         if (curIdx === idx) mkB64 = stepMkB64;
         step.messageKey.fill(0);
         ckBytes = step.nextChainKey;
         curIdx += 1;
       }
-      pendingChain = { idx: curIdx, ckB64: bytesToBase64(ckBytes) };
+      if (!isHistoricalBackfill) {
+        pendingChain = { idx: curIdx, ckB64: bytesToBase64(ckBytes) };
+      }
       ckBytes.fill(0);
     }
 
@@ -1229,4 +1242,289 @@ export async function exportIdentityPublicKeySpkiB64(): Promise<string> {
   const pair = await ensureIdentityKeyPair();
   const spki = await crypto.subtle.exportKey("spki", pair.publicKey);
   return bytesToBase64(new Uint8Array(spki));
+}
+
+const VAULT_PREFIX_V3 = "v3:pbkdf2:";
+const VAULT_AAD_V3 = "hg_vault:v3";
+const VAULT_PBKDF2_ITERATIONS = 600_000;
+const MIN_VAULT_PASSPHRASE_LEN = 12;
+
+export function generateRecoveryKey(): string {
+  const raw = crypto.getRandomValues(new Uint8Array(24));
+  const b64u = bytesToBase64Url(raw).toUpperCase();
+  const chunks = b64u.match(/.{1,4}/g) || [b64u];
+  return `HGK1-${chunks.join("-")}`;
+}
+
+export async function deriveVaultKeyPbkdf2(
+  passphrase: string,
+  salt: Uint8Array,
+  iterations = VAULT_PBKDF2_ITERATIONS
+): Promise<Uint8Array> {
+  const clean = passphrase.trim();
+  if (clean.length < MIN_VAULT_PASSPHRASE_LEN) {
+    throw new Error(`Mã khôi phục hoặc mật khẩu E2EE cần tối thiểu ${MIN_VAULT_PASSPHRASE_LEN} ký tự.`);
+  }
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey("raw", toBuf(enc.encode(clean)), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: toBuf(salt), iterations },
+    baseKey,
+    256
+  );
+  return new Uint8Array(bits);
+}
+
+export async function encryptRoomKeysVaultV3(
+  rooms: Record<string, string>,
+  passphrase: string,
+  customSalt?: Uint8Array,
+  customIv?: Uint8Array
+): Promise<{
+  encrypted_vault: string;
+  key_salt: string;
+  kdf: string;
+  vault_version: number;
+  room_count: number;
+}> {
+  const salt = customSalt ? new Uint8Array(customSalt) : crypto.getRandomValues(new Uint8Array(16));
+  const iv = customIv ? new Uint8Array(customIv) : crypto.getRandomValues(new Uint8Array(12));
+  const sortedRooms: Record<string, string> = {};
+  for (const key of Object.keys(rooms).sort()) {
+    if (rooms[key]) sortedRooms[key] = rooms[key];
+  }
+  const enc = new TextEncoder();
+  const rawKey = await deriveVaultKeyPbkdf2(passphrase, salt);
+  try {
+    const aesKey = await crypto.subtle.importKey("raw", toBuf(rawKey), { name: "AES-GCM", length: 256 }, false, [
+      "encrypt",
+    ]);
+    const plainBytes = enc.encode(JSON.stringify({ v: 3, rooms: sortedRooms }));
+    const cipherBuf = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: toBuf(iv), additionalData: toBuf(enc.encode(VAULT_AAD_V3)) },
+      aesKey,
+      toBuf(plainBytes)
+    );
+    return {
+      encrypted_vault: `${VAULT_PREFIX_V3}${bytesToBase64(iv)}:${bytesToBase64(new Uint8Array(cipherBuf))}`,
+      key_salt: bytesToBase64(salt),
+      kdf: "pbkdf2-sha256-600000",
+      vault_version: 3,
+      room_count: Object.keys(sortedRooms).length,
+    };
+  } finally {
+    rawKey.fill(0);
+  }
+}
+
+export async function decryptRoomKeysVaultV3(
+  encryptedVault: string,
+  keySaltB64: string,
+  passphrase: string
+): Promise<Record<string, string>> {
+  const raw = encryptedVault.trim();
+  if (!raw.startsWith(VAULT_PREFIX_V3)) {
+    throw new Error("Định dạng bản sao lưu Cloud Key Vault không được hỗ trợ.");
+  }
+  const rest = raw.slice(VAULT_PREFIX_V3.length);
+  const sep = rest.indexOf(":");
+  if (sep <= 0) {
+    throw new Error("Dữ liệu Cloud Key Vault bị lỗi cấu trúc.");
+  }
+  const iv = base64ToBytes(rest.slice(0, sep));
+  const cipher = base64ToBytes(rest.slice(sep + 1));
+  const salt = base64ToBytes(keySaltB64.trim());
+  const rawKey = await deriveVaultKeyPbkdf2(passphrase, salt);
+  try {
+    const aesKey = await crypto.subtle.importKey("raw", toBuf(rawKey), { name: "AES-GCM", length: 256 }, false, [
+      "decrypt",
+    ]);
+    const enc = new TextEncoder();
+    const plainBuf = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: toBuf(iv), additionalData: toBuf(enc.encode(VAULT_AAD_V3)) },
+      aesKey,
+      toBuf(cipher)
+    );
+    const parsed = JSON.parse(new TextDecoder().decode(plainBuf)) as { rooms?: Record<string, string> };
+    if (!parsed || typeof parsed !== "object" || !parsed.rooms || typeof parsed.rooms !== "object") {
+      throw new Error("Nội dung bản sao lưu khóa phòng không hợp lệ.");
+    }
+    return parsed.rooms;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("tối thiểu")) throw err;
+    throw new Error("Mã khôi phục HGK1- hoặc mật khẩu không đúng.");
+  } finally {
+    rawKey.fill(0);
+  }
+}
+
+async function collectAllLocalRoomKeys(): Promise<Record<string, string>> {
+  const rooms: Record<string, string> = {};
+  const entries: Array<[string, CryptoKey]> = [];
+  try {
+    const db = await openKeystore();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(KEYSTORE_STORE, "readonly");
+      const st = tx.objectStore(KEYSTORE_STORE);
+      const cursorReq = st.openCursor();
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (!cursor) return;
+        const k = String(cursor.key);
+        if ((k.startsWith(ROOM_KEY_V2_PREFIX) || k.startsWith(ROOM_KEY_PREFIX)) && cursor.value) {
+          entries.push([k, cursor.value as CryptoKey]);
+        }
+        cursor.continue();
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {}
+
+  for (const [k, key] of entries) {
+    try {
+      const raw = new Uint8Array(await crypto.subtle.exportKey("raw", key));
+      if (raw.byteLength !== 32) continue;
+      if (k.startsWith(ROOM_KEY_V2_PREFIX)) {
+        const rest = k.slice(ROOM_KEY_V2_PREFIX.length);
+        const sep = rest.lastIndexOf(":");
+        if (sep > 0) {
+          const chatId = rest.slice(0, sep);
+          const ver = Number(rest.slice(sep + 1)) || 1;
+          rooms[`${chatId}:v${ver}`] = bytesToBase64(raw);
+        }
+      } else if (k.startsWith(ROOM_KEY_PREFIX)) {
+        const chatId = k.slice(ROOM_KEY_PREFIX.length);
+        const tag = `${chatId}:v1`;
+        if (!rooms[tag]) rooms[tag] = bytesToBase64(raw);
+      }
+      raw.fill(0);
+    } catch {}
+  }
+
+  for (const [memKey, key] of roomKeyMemory.entries()) {
+    if (rooms[memKey]) continue;
+    try {
+      const raw = new Uint8Array(await crypto.subtle.exportKey("raw", key));
+      if (raw.byteLength === 32) {
+        rooms[memKey] = bytesToBase64(raw);
+      }
+      raw.fill(0);
+    } catch {}
+  }
+  return rooms;
+}
+
+export async function fetchCloudKeyVaultStatus(): Promise<{
+  hasBackup: boolean;
+  roomCount: number;
+  updatedAt: number;
+  encryptedVault?: string;
+  keySalt?: string;
+}> {
+  const res = await apiFetch<{
+    has_backup?: boolean;
+    backup?: {
+      encrypted_vault?: string;
+      key_salt?: string;
+      room_count?: number;
+      updated_at?: number;
+    } | null;
+  }>("/api/e2ee/backup");
+  const b = res.backup;
+  return {
+    hasBackup: Boolean(res.has_backup && b?.encrypted_vault && b?.key_salt),
+    roomCount: Number(b?.room_count || 0),
+    updatedAt: Number(b?.updated_at || 0),
+    encryptedVault: b?.encrypted_vault,
+    keySalt: b?.key_salt,
+  };
+}
+
+export async function backupRoomKeysToCloudVault(passphrase: string): Promise<{
+  roomCount: number;
+  updatedAt: number;
+}> {
+  const localRooms = await collectAllLocalRoomKeys();
+  const mergedRooms: Record<string, string> = {};
+  try {
+    const existing = await fetchCloudKeyVaultStatus();
+    if (existing.hasBackup && existing.encryptedVault && existing.keySalt) {
+      const prevRooms = await decryptRoomKeysVaultV3(existing.encryptedVault, existing.keySalt, passphrase);
+      Object.assign(mergedRooms, prevRooms);
+    }
+  } catch {}
+  Object.assign(mergedRooms, localRooms);
+
+  const payload = await encryptRoomKeysVaultV3(mergedRooms, passphrase);
+  const res = await apiFetch<{ room_count?: number; updated_at?: number }>("/api/e2ee/backup", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+  return {
+    roomCount: Number(res.room_count ?? payload.room_count),
+    updatedAt: Number(res.updated_at || Date.now()),
+  };
+}
+
+export async function restoreRoomKeysFromCloudVault(passphrase: string): Promise<{
+  restoredCount: number;
+}> {
+  const status = await fetchCloudKeyVaultStatus();
+  if (!status.hasBackup || !status.encryptedVault || !status.keySalt) {
+    throw new Error("Tài khoản này chưa có bản sao lưu khóa phòng trên đám mây.");
+  }
+  const rooms = await decryptRoomKeysVaultV3(status.encryptedVault, status.keySalt, passphrase);
+  const maxVerByChat = new Map<string, number>();
+  let restoredCount = 0;
+
+  for (const [entryKey, rawB64] of Object.entries(rooms)) {
+    const sep = entryKey.lastIndexOf(":v");
+    if (sep <= 0 || !rawB64) continue;
+    const chatId = entryKey.slice(0, sep);
+    const ver = Number(entryKey.slice(sep + 2));
+    if (!chatId || !Number.isFinite(ver) || ver < 1) continue;
+    const rawBytes = base64ToBytes(rawB64);
+    if (rawBytes.byteLength !== 32) continue;
+    const cryptoKey = await crypto.subtle.importKey(
+      "raw",
+      toBuf(rawBytes),
+      { name: "AES-GCM", length: 256 },
+      true,
+      ["encrypt", "decrypt"]
+    );
+    rawBytes.fill(0);
+    await storeVersionKey(chatId, ver, cryptoKey);
+    const prevMax = maxVerByChat.get(chatId) || 0;
+    if (ver > prevMax) maxVerByChat.set(chatId, ver);
+    roomStatusMemory.set(chatId, "verified");
+    restoredCount += 1;
+  }
+
+  for (const [chatId, maxVer] of maxVerByChat.entries()) {
+    roomCurrentVersion.set(chatId, maxVer);
+    roomPeerSyncedSession.delete(`${chatId}:v${maxVer}`);
+  }
+
+  try {
+    const db = await openKeystore();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(KEYSTORE_STORE, "readwrite");
+      const st = tx.objectStore(KEYSTORE_STORE);
+      const cursorReq = st.openCursor();
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (!cursor) return;
+        const k = String(cursor.key);
+        if (k.startsWith(CHAIN_V3_PREFIX) || k.startsWith(MK_V3_PREFIX)) {
+          cursor.delete();
+        }
+        cursor.continue();
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {}
+
+  return { restoredCount };
 }
