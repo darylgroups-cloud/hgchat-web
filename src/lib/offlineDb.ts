@@ -210,3 +210,59 @@ export async function clearOfflineCache(): Promise<void> {
     ]);
   } catch {}
 }
+
+export function normalizeVietnameseSearch(input: string): string {
+  return (input || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "d")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function matchesVietnameseQuery(content: string, query: string): boolean {
+  const normQuery = normalizeVietnameseSearch(query);
+  if (!normQuery) return false;
+  const normContent = normalizeVietnameseSearch(content);
+  if (!normContent) return false;
+  const tokens = normQuery.split(" ").filter(Boolean);
+  return tokens.every((t) => normContent.includes(t));
+}
+
+function isSearchablePlaintextMessage(msg: ChatMessage): boolean {
+  if (!msg || (msg.msg_type !== "text" && msg.msg_type !== "file")) return false;
+  const c = (msg.content || "").trim();
+  if (!c) return false;
+  if (
+    c.startsWith("hg_e2ee:") ||
+    c.startsWith("hg_loc:") ||
+    c.startsWith("[Tin nhắn mã hóa E2EE") ||
+    c.startsWith("[Khóa phiên nhắn tin")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export async function searchLocalMessages(
+  query: string,
+  chatId?: string,
+  limit = 80
+): Promise<ChatMessage[]> {
+  const normQuery = normalizeVietnameseSearch(query);
+  if (!normQuery) return [];
+  try {
+    const rows = chatId
+      ? await offlineDb.messages.where("chat_id").equals(chatId).toArray()
+      : await offlineDb.messages.toArray();
+    const restored = await Promise.all(rows.map(restoreMessageFromDisk));
+    return restored
+      .filter((m) => isSearchablePlaintextMessage(m) && matchesVietnameseQuery(m.content, normQuery))
+      .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}

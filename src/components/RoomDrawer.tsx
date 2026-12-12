@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Copy, FileText, FolderOpen, Image as ImageIcon, Search, Users, X } from "lucide-react";
 import { apiFetch } from "../lib/api";
 import { formatTime } from "../lib/appHelpers";
+import { matchesVietnameseQuery, searchLocalMessages } from "../lib/offlineDb";
 import { MediaAttachment } from "./MediaAttachment";
 
 type RoomDrawerTab = "media" | "files" | "search" | "members";
@@ -52,6 +53,40 @@ export const RoomDrawer: React.FC<RoomDrawerProps> = ({
   onReloadChats,
   onNotice,
 }) => {
+  const [searchAllRooms, setSearchAllRooms] = useState(false);
+  const [localHits, setLocalHits] = useState<
+    Array<{ id: string; chat_id?: string; sender_id: string; msg_type: string; content: string; created_at: number }>
+  >([]);
+  const [searchingLocal, setSearchingLocal] = useState(false);
+
+  useEffect(() => {
+    if (roomDrawerTab !== "search") return;
+    const q = roomSearchQuery.trim();
+    if (!q) {
+      setLocalHits([]);
+      setSearchingLocal(false);
+      return;
+    }
+    let cancelled = false;
+    setSearchingLocal(true);
+    const timer = window.setTimeout(() => {
+      searchLocalMessages(q, searchAllRooms ? undefined : activeChat.id, 80)
+        .then((rows) => {
+          if (!cancelled) setLocalHits(rows);
+        })
+        .catch(() => {
+          if (!cancelled) setLocalHits([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearchingLocal(false);
+        });
+    }, 140);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [roomDrawerTab, roomSearchQuery, activeChat.id, searchAllRooms]);
+
   return (
     <aside className="fixed inset-0 z-30 md:static md:z-auto w-full md:w-80 lg:w-96 border-l hg-sidebar flex flex-col shrink-0 animate-hg-fade">
       <div className="px-4 py-3.5 border-b border-white/[0.06] flex items-center justify-between gap-2 hg-safe-top">
@@ -123,44 +158,81 @@ export const RoomDrawer: React.FC<RoomDrawerProps> = ({
                 autoFocus
                 value={roomSearchQuery}
                 onChange={(e) => setRoomSearchQuery(e.target.value)}
-                placeholder="Nhập từ khóa tin nhắn..."
+                placeholder="Tìm tin nhắn (hỗ trợ tiếng Việt không dấu)..."
                 className="w-full pl-9 pr-3 py-2 rounded-xl hg-input text-xs"
               />
             </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSearchAllRooms(false)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
+                  !searchAllRooms ? "bg-indigo-500/25 text-indigo-200 border border-indigo-400/35" : "hg-btn-secondary hg-text-muted"
+                }`}
+              >
+                Phòng này
+              </button>
+              <button
+                type="button"
+                onClick={() => setSearchAllRooms(true)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
+                  searchAllRooms ? "bg-indigo-500/25 text-indigo-200 border border-indigo-400/35" : "hg-btn-secondary hg-text-muted"
+                }`}
+              >
+                Tất cả phòng (cục bộ)
+              </button>
+            </div>
             {(() => {
-              const q = roomSearchQuery.trim().toLowerCase();
+              const q = roomSearchQuery.trim();
               if (!q) {
                 return (
-                  <div className="text-center text-xs hg-text-muted py-8">
-                    Gõ từ khóa để tìm nhanh trong {messages.length} tin nhắn đã tải.
+                  <div className="text-center text-xs hg-text-muted py-8 leading-relaxed">
+                    Gõ từ khóa (có dấu hoặc không dấu) để tìm ngoại tuyến trong bộ nhớ cục bộ đã giải mã.
                   </div>
                 );
               }
-              const hits = messages
-                .filter(
-                  (m) =>
-                    (m.msg_type === "text" || m.msg_type === "file") &&
-                    m.content.toLowerCase().includes(q)
-                )
-                .reverse();
+              const mergedMap = new Map<
+                string,
+                { id: string; chat_id?: string; sender_id: string; msg_type: string; content: string; created_at: number }
+              >();
+              if (!searchAllRooms) {
+                for (const m of messages) {
+                  if ((m.msg_type === "text" || m.msg_type === "file") && matchesVietnameseQuery(m.content, q)) {
+                    mergedMap.set(m.id, { ...m, chat_id: activeChat.id });
+                  }
+                }
+              }
+              for (const row of localHits) {
+                if (!mergedMap.has(row.id)) mergedMap.set(row.id, row);
+              }
+              const hits = Array.from(mergedMap.values()).sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
               if (hits.length === 0) {
                 return (
                   <div className="text-center text-xs hg-text-muted py-8">
-                    Không tìm thấy tin nhắn nào khớp với "{roomSearchQuery}".
+                    {searchingLocal
+                      ? "Đang tìm trong kho tin nhắn cục bộ..."
+                      : `Không tìm thấy tin nhắn nào khớp với "${roomSearchQuery}".`}
                   </div>
                 );
               }
-              return hits.map((h) => (
-                <div key={h.id} className="p-2.5 rounded-2xl hg-group-card space-y-1">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-indigo-400">
-                      {h.sender_id === meId ? "Bạn" : memberNameMap.get(h.sender_id) || "Thành viên"}
-                    </span>
-                    <span className="hg-text-muted">{formatTime(h.created_at)}</span>
+              return (
+                <>
+                  <div className="text-[11px] hg-text-muted px-1">
+                    Tìm thấy {hits.length} kết quả {searchAllRooms ? "trên toàn bộ máy" : "trong phòng này"}
                   </div>
-                  <div className="text-xs hg-text-main break-words line-clamp-3">{h.content}</div>
-                </div>
-              ));
+                  {hits.map((h) => (
+                    <div key={h.id} className="p-2.5 rounded-2xl hg-group-card space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-indigo-400">
+                          {h.sender_id === meId ? "Bạn" : memberNameMap.get(h.sender_id) || "Thành viên"}
+                        </span>
+                        <span className="hg-text-muted">{formatTime(h.created_at)}</span>
+                      </div>
+                      <div className="text-xs hg-text-main break-words line-clamp-3">{h.content}</div>
+                    </div>
+                  ))}
+                </>
+              );
             })()}
           </div>
         )}
