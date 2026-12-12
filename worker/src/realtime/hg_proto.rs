@@ -230,3 +230,111 @@ impl HgCryptoState {
         Some((op, plain))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn build_initiator_handshake(init_sk: [u8; 32], init_salt: [u8; 4]) -> (StaticSecret, Vec<u8>) {
+        let secret = StaticSecret::from(init_sk);
+        let pub_bytes = PublicKey::from(&secret).to_bytes();
+        let mut frame = Vec::with_capacity(HEADER_LEN + 36);
+        frame.extend_from_slice(&MAGIC);
+        frame.extend_from_slice(&[OP_HANDSHAKE, 0x00]);
+        frame.extend_from_slice(&0u32.to_be_bytes());
+        frame.extend_from_slice(&36u16.to_be_bytes());
+        frame.extend_from_slice(&pub_bytes);
+        frame.extend_from_slice(&init_salt);
+        (secret, frame)
+    }
+
+    fn encrypt_from_initiator(
+        session_key: &[u8; 32],
+        init_salt: &[u8; 4],
+        opcode: u8,
+        seq: u32,
+        plain: &[u8],
+    ) -> Vec<u8> {
+        let c_len = (plain.len() + TAG_LEN) as u16;
+        let mut hdr = [0u8; HEADER_LEN];
+        hdr[0..3].copy_from_slice(&MAGIC);
+        hdr[3] = opcode;
+        hdr[4] = 0;
+        hdr[5..9].copy_from_slice(&seq.to_be_bytes());
+        hdr[9..11].copy_from_slice(&c_len.to_be_bytes());
+        let mut nonce = [0u8; 12];
+        nonce[0..4].copy_from_slice(init_salt);
+        nonce[4] = 0x01;
+        nonce[8..12].copy_from_slice(&seq.to_be_bytes());
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(session_key));
+        let ct = cipher
+            .encrypt(
+                Nonce::from_slice(&nonce),
+                Payload {
+                    msg: plain,
+                    aad: &hdr,
+                },
+            )
+            .expect("encrypt ok");
+        let mut out = Vec::with_capacity(HEADER_LEN + ct.len());
+        out.extend_from_slice(&hdr);
+        out.extend_from_slice(&ct);
+        out
+    }
+
+    #[test]
+    fn handshake_roundtrip_and_replay_guard() {
+        let mut responder = HgCryptoState::new_responder();
+        assert!(!responder.is_ready());
+
+        let init_salt = [0x11, 0x22, 0x33, 0x44];
+        let (init_secret, init_frame) = build_initiator_handshake([0x42; 32], init_salt);
+        let reply = responder
+            .accept_and_reply_handshake(&init_frame)
+            .expect("valid handshake");
+        assert!(responder.is_ready());
+        assert_eq!(reply.len(), HEADER_LEN + 36);
+
+        let mut resp_pub = [0u8; 32];
+        resp_pub.copy_from_slice(&reply[11..43]);
+        let mut resp_salt = [0u8; 4];
+        resp_salt.copy_from_slice(&reply[43..47]);
+        let shared = init_secret.diffie_hellman(&PublicKey::from(resp_pub));
+        let session_key = derive_session_key_hkdf(shared.as_bytes(), &init_salt, &resp_salt);
+
+        let f1 = encrypt_from_initiator(&session_key, &init_salt, OP_MSG_BIN, 1, b"hello hg-proto");
+        let (op1, pt1) = responder.decrypt(&f1).expect("decrypt seq 1");
+        assert_eq!(op1, OP_MSG_BIN);
+        assert_eq!(pt1, b"hello hg-proto");
+
+        assert!(responder.decrypt(&f1).is_none(), "replay must be rejected");
+
+        let mut tampered =
+            encrypt_from_initiator(&session_key, &init_salt, OP_MSG_BIN, 2, b"secret");
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x01;
+        assert!(
+            responder.decrypt(&tampered).is_none(),
+            "tampered frame must fail"
+        );
+
+        let server_frame = responder
+            .encrypt(OP_ACK, 0, b"ack-ok")
+            .expect("server encrypt");
+        let mut s_nonce = [0u8; 12];
+        s_nonce[0..4].copy_from_slice(&resp_salt);
+        s_nonce[4] = 0x02;
+        s_nonce[8..12].copy_from_slice(&1u32.to_be_bytes());
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&session_key));
+        let dec = cipher
+            .decrypt(
+                Nonce::from_slice(&s_nonce),
+                Payload {
+                    msg: &server_frame[HEADER_LEN..],
+                    aad: &server_frame[0..HEADER_LEN],
+                },
+            )
+            .expect("client decrypt server frame");
+        assert_eq!(dec, b"ack-ok");
+    }
+}

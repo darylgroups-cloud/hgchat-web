@@ -1,0 +1,38 @@
+{
+  "version": "e2ee-v3-cross-platform-1",
+  "roomKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "chatId": "chat_test_cross_platform_01",
+  "ver": 1,
+  "senderUid": "uid_alice_01",
+  "senderDev": "dev_web_01",
+  "initialChainKeyB64": "faJfh75vCyZlS5FKJGy51aoVRvSLpO82xlRdcftMH+s=",
+  "steps": [
+    {
+      "index": 0,
+      "messageKeyB64": "jpeAwAjdO3dhIuRXCWO37kjGQU/FblQJ53rlxgAxAKQ=",
+      "nextChainKeyB64": "UXVmgOkJHa9p2X8P5AINwmz4o3SikaW1BYDCJetyYm8=",
+      "ivHex": "112233445566778899aabbcc",
+      "plaintext": "Xin chào HG Chat E2EE v3!",
+      "header": "hg_e2ee:v3:1:dWlkX2FsaWNlXzAx:ZGV2X3dlYl8wMQ:0",
+      "wire": "hg_e2ee:v3:1:dWlkX2FsaWNlXzAx:ZGV2X3dlYl8wMQ:0:ESIzRFVmd4iZqrvM:X/QWdyUzwMjwEQfhfl3VbXdxAwe5JeA3ULcjeUEIarQ8Z5ZYBRqh6wz9"
+    },
+    {
+      "index": 1,
+      "messageKeyB64": "zr/NsqXGd7UOn5j+6J8jzuoZFmKKOjUgjDE7vaoFOoA=",
+      "nextChainKeyB64": "O4xJtL9KvQZiP/nYMjGsVovXu6N9SFUbhge9WUvbRNE=",
+      "ivHex": "a1b2c3d4e5f60718293a4b5c",
+      "plaintext": "Tin nhắn thứ hai kiểm tra Ratchet Forward Secrecy 🔒",
+      "header": "hg_e2ee:v3:1:dWlkX2FsaWNlXzAx:ZGV2X3dlYl8wMQ:1",
+      "wire": "hg_e2ee:v3:1:dWlkX2FsaWNlXzAx:ZGV2X3dlYl8wMQ:1:obLD1OX2BxgpOktc:/tHev1Mg/iMfY3GLY2gvO4iEBuj27ZaDXlw/nbxA7qtmMpo7OR3EopHG1tib3K1N94fOq59WA9CbN9P5sY+roHMMwumTBYr89dCjZg=="
+    },
+    {
+      "index": 2,
+      "messageKeyB64": "sAxehClSpPMGwlGsPqP2EDENUGXfyNd1xUzZAI6Vq7Y=",
+      "nextChainKeyB64": "Bq2yIoHsdLQpMsRPki0qwK6BQ8ArU43qZ2rt0kK8rXM=",
+      "ivHex": "ffeeddccbbaa998877665544",
+      "plaintext": "Message #3: Web <-> Android byte-exact verification",
+      "header": "hg_e2ee:v3:1:dWlkX2FsaWNlXzAx:ZGV2X3dlYl8wMQ:2",
+      "wire": "hg_e2ee:v3:1:dWlkX2FsaWNlXzAx:ZGV2X3dlYl8wMQ:2:/+7dzLuqmYh3ZlVE:nXoXnxApoOXWzzFzBHdtLshuMMTCSeSzToVLNkNKE+np09KoKdrFhj2bR/NH1S8+t00mafVaLoSLwIjEA0BJshEw1A=="
+    }
+  ]
+}

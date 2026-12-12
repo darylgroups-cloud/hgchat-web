@@ -189,7 +189,7 @@ async function hkdfSha256Raw(ikm: Uint8Array, salt: Uint8Array, info: Uint8Array
   return new Uint8Array(bits);
 }
 
-async function deriveInitialSenderChainKey(
+export async function deriveInitialSenderChainKey(
   roomKey: CryptoKey,
   chatId: string,
   ver: number,
@@ -205,7 +205,7 @@ async function deriveInitialSenderChainKey(
   );
 }
 
-async function ratchetStep(chainKey: Uint8Array, index: number): Promise<{ messageKey: Uint8Array; nextChainKey: Uint8Array }> {
+export async function ratchetStep(chainKey: Uint8Array, index: number): Promise<{ messageKey: Uint8Array; nextChainKey: Uint8Array }> {
   const mkInput = new Uint8Array(5);
   mkInput[0] = 0x01;
   new DataView(mkInput.buffer).setUint32(1, index >>> 0, false);
