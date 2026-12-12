@@ -305,3 +305,53 @@ pub async fn send_push_to_user(
 
     Ok(delivered)
 }
+
+const E2EE_PREVIEW_PREFIXES: &[&str] = &[
+    "hg_e2ee:v1:",
+    "hg_e2ee:v2:",
+    "hg_e2ee:v3:",
+    "e2ee:v1:",
+    "hg_e2ee_file:v1:",
+    "hg_e2ee_file:v2:",
+];
+
+pub fn format_message_preview(msg_type: &str, content: &str) -> String {
+    match msg_type {
+        "image" => "Đã gửi một hình ảnh".to_string(),
+        "video" => "Đã gửi một video".to_string(),
+        "audio" => "Đã gửi tin nhắn thoại".to_string(),
+        "location" => "Đã chia sẻ vị trí GPS".to_string(),
+        "file" => "Đã gửi một tệp đính kèm".to_string(),
+        _ if E2EE_PREVIEW_PREFIXES.iter().any(|p| content.starts_with(p)) => {
+            "Tin nhắn được mã hóa đầu cuối".to_string()
+        }
+        _ => content.chars().take(90).collect(),
+    }
+}
+
+pub fn build_message_push_payload(
+    chat_id: &str,
+    chat_type: &str,
+    chat_title: &str,
+    sender_name: &str,
+    msg_type: &str,
+    content: &str,
+) -> serde_json::Value {
+    let preview = format_message_preview(msg_type, content);
+    let (push_title, push_body) = if chat_type == "direct" {
+        (format!("HG CHAT - {}", sender_name), preview)
+    } else {
+        (
+            format!("HG CHAT - {}", chat_title),
+            format!("{}: {}", sender_name, preview),
+        )
+    };
+    serde_json::json!({
+        "title": push_title,
+        "body": push_body,
+        "chatId": chat_id,
+        "tag": format!("hgchat-{}", chat_id),
+        "kind": "message",
+        "badgeCount": 1
+    })
+}

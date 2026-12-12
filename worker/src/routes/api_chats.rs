@@ -718,44 +718,14 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                 .await
             {
                 if let Ok(others) = other_rows.results::<Value>() {
-                    let preview = if msg_type == "image" {
-                        "Đã gửi một hình ảnh".to_string()
-                    } else if msg_type == "video" {
-                        "Đã gửi một video".to_string()
-                    } else if msg_type == "audio" {
-                        "Đã gửi tin nhắn thoại".to_string()
-                    } else if msg_type == "location" {
-                        "Đã chia sẻ vị trí GPS".to_string()
-                    } else if msg_type == "file" {
-                        "Đã gửi một tệp đính kèm".to_string()
-                    } else if body.content.starts_with("hg_e2ee:v1:")
-                        || body.content.starts_with("hg_e2ee:v2:") || body.content.starts_with("hg_e2ee:v3:")
-                        || body.content.starts_with("e2ee:v1:")
-                        || body.content.starts_with("hg_e2ee_file:v1:")
-                        || body.content.starts_with("hg_e2ee_file:v2:")
-                    {
-                        "Tin nhắn được mã hóa đầu cuối".to_string()
-                    } else {
-                        body.content.chars().take(90).collect::<String>()
-                    };
-                    let push_title = if chat.chat_type == "direct" {
-                        format!("HG CHAT - {}", ctx.user.display_name)
-                    } else {
-                        format!("HG CHAT - {}", chat.title)
-                    };
-                    let push_body = if chat.chat_type == "direct" {
-                        preview
-                    } else {
-                        format!("{}: {}", ctx.user.display_name, preview)
-                    };
-                    let payload = serde_json::json!({
-                        "title": push_title,
-                        "body": push_body,
-                        "chatId": chat_id,
-                        "tag": format!("hgchat-{}", chat_id),
-                        "kind": "message",
-                        "badgeCount": 1
-                    });
+                    let payload = crate::push::build_message_push_payload(
+                        chat_id,
+                        &chat.chat_type,
+                        &chat.title,
+                        &ctx.user.display_name,
+                        &msg_type,
+                        &body.content,
+                    );
                     for row in others {
                         if let Some(uid) = row.get("user_id").and_then(|v| v.as_str()) {
                             let _ = crate::push::send_push_to_user(env, uid, &payload).await;
