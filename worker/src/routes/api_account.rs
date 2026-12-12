@@ -1,17 +1,28 @@
 #![allow(unused_imports, dead_code)]
-use crate::middleware::security::{check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, verify_totp_code, validate_message_security, validate_upload_security};
+use super::api::*;
+use crate::middleware::security::{
+    check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, validate_message_security,
+    validate_upload_security, verify_totp_code,
+};
 use crate::models::{
     AcceptContactBody, AuthContext, ChatMemberInfo, ChatRow, ContactRow, MessageRow,
     PushSubscribeBody, RingCallBody, SaveContactBody, UserRow, UserSettingsRow,
 };
-use crate::services::r2_signer::{build_r2_presigned_url, presign_r2_multipart_abort, presign_r2_multipart_complete, presign_r2_multipart_init, presign_r2_multipart_part};
+use crate::services::r2_signer::{
+    build_r2_presigned_url, presign_r2_multipart_abort, presign_r2_multipart_complete,
+    presign_r2_multipart_init, presign_r2_multipart_part,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use wasm_bindgen::JsValue;
 use worker::*;
-use super::api::*;
 
-pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origin: &str) -> Result<Response> {
+pub(super) async fn handle(
+    mut req: Request,
+    env: &Env,
+    ctx: &AuthContext,
+    origin: &str,
+) -> Result<Response> {
     let path = req.path();
     let method = req.method();
     let db = env.d1("DB")?;
@@ -29,7 +40,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             .all()
             .await?
             .results::<Value>()?;
-        return json_ok(&serde_json::json!({ "ok": true, "bundle": row, "device_keys": device_keys }), origin);
+        return json_ok(
+            &serde_json::json!({ "ok": true, "bundle": row, "device_keys": device_keys }),
+            origin,
+        );
     }
 
     if method == Method::Put && path == "/api/e2ee/keys/me" {
@@ -64,7 +78,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             ])?
             .run()
             .await?;
-        return json_ok(&serde_json::json!({ "ok": true, "device_id": target_dev }), origin);
+        return json_ok(
+            &serde_json::json!({ "ok": true, "device_id": target_dev }),
+            origin,
+        );
     }
 
     if method == Method::Post && path == "/api/e2ee/keys/batch" {
@@ -126,12 +143,18 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
 
     if method == Method::Post && path == "/api/2fa/verify" {
         if !check_rate_limit(&format!("2fa:{}", ctx.user.id), 6, 300_000) {
-            return json_err(429, "Nhap sai qua nhieu lan, khoa thu 2FA trong 5 phut", origin);
+            return json_err(
+                429,
+                "Nhap sai qua nhieu lan, khoa thu 2FA trong 5 phut",
+                origin,
+            );
         }
         let Ok(body) = req.json::<Verify2FaBody>().await else {
             return json_err(400, "Du lieu khong hop le", origin);
         };
-        if ctx.user.two_fa_secret.is_empty() || !verify_totp_code(&ctx.user.two_fa_secret, &body.code) {
+        if ctx.user.two_fa_secret.is_empty()
+            || !verify_totp_code(&ctx.user.two_fa_secret, &body.code)
+        {
             return json_err(400, "Ma 2FA 6 so khong chinh xac", origin);
         }
         db.prepare("UPDATE users SET two_fa_enabled = 1 WHERE id = ?1")
@@ -155,17 +178,26 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
 
         if body.all_others.unwrap_or(false) {
             db.prepare("UPDATE devices SET is_revoked = 1 WHERE user_id = ?1 AND id != ?2")
-                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(&ctx.device_id)])?
+                .bind(&[
+                    JsValue::from_str(&ctx.user.id),
+                    JsValue::from_str(&ctx.device_id),
+                ])?
                 .run()
                 .await?;
             let _ = db
                 .prepare("DELETE FROM e2ee_identity_keys WHERE user_id = ?1 AND device_id != ?2")
-                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(raw_curr_dev)])?
+                .bind(&[
+                    JsValue::from_str(&ctx.user.id),
+                    JsValue::from_str(raw_curr_dev),
+                ])?
                 .run()
                 .await;
             let _ = db
                 .prepare("DELETE FROM e2ee_room_keys WHERE user_id = ?1 AND device_id != ?2")
-                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(raw_curr_dev)])?
+                .bind(&[
+                    JsValue::from_str(&ctx.user.id),
+                    JsValue::from_str(raw_curr_dev),
+                ])?
                 .run()
                 .await;
             let kick_payload = serde_json::json!({
@@ -183,22 +215,30 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             } else {
                 format!("{}_{}", ctx.user.id, target_dev)
             };
-            db.prepare("UPDATE devices SET is_revoked = 1 WHERE user_id = ?1 AND (id = ?2 OR id = ?3)")
-                .bind(&[
-                    JsValue::from_str(&ctx.user.id),
-                    JsValue::from_str(&full_target),
-                    JsValue::from_str(raw_target),
-                ])?
-                .run()
-                .await?;
+            db.prepare(
+                "UPDATE devices SET is_revoked = 1 WHERE user_id = ?1 AND (id = ?2 OR id = ?3)",
+            )
+            .bind(&[
+                JsValue::from_str(&ctx.user.id),
+                JsValue::from_str(&full_target),
+                JsValue::from_str(raw_target),
+            ])?
+            .run()
+            .await?;
             let _ = db
                 .prepare("DELETE FROM e2ee_identity_keys WHERE user_id = ?1 AND device_id = ?2")
-                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(raw_target)])?
+                .bind(&[
+                    JsValue::from_str(&ctx.user.id),
+                    JsValue::from_str(raw_target),
+                ])?
                 .run()
                 .await;
             let _ = db
                 .prepare("DELETE FROM e2ee_room_keys WHERE user_id = ?1 AND device_id = ?2")
-                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(raw_target)])?
+                .bind(&[
+                    JsValue::from_str(&ctx.user.id),
+                    JsValue::from_str(raw_target),
+                ])?
                 .run()
                 .await;
             let kick_payload = serde_json::json!({
@@ -259,15 +299,32 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             || body.bio.is_some()
             || body.avatar_url.is_some();
         if has_profile_update {
-            let display_name = body.display_name.unwrap_or_else(|| ctx.user.display_name.clone());
-            let mut username = body.username.unwrap_or_else(|| ctx.user.username.clone()).trim().to_lowercase();
+            let display_name = body
+                .display_name
+                .unwrap_or_else(|| ctx.user.display_name.clone());
+            let mut username = body
+                .username
+                .unwrap_or_else(|| ctx.user.username.clone())
+                .trim()
+                .to_lowercase();
             if !username.is_empty() && !username.starts_with('@') {
                 username = format!("@{}", username);
             }
-            let bio = body.bio.unwrap_or_else(|| ctx.user.bio.clone()).chars().take(240).collect::<String>();
-            let raw_avatar = body.avatar_url.unwrap_or_else(|| ctx.user.avatar_url.clone()).trim().to_string();
+            let bio = body
+                .bio
+                .unwrap_or_else(|| ctx.user.bio.clone())
+                .chars()
+                .take(240)
+                .collect::<String>();
+            let raw_avatar = body
+                .avatar_url
+                .unwrap_or_else(|| ctx.user.avatar_url.clone())
+                .trim()
+                .to_string();
             let avatar_url = if raw_avatar.is_empty()
-                || ((raw_avatar.starts_with("/api/profile/avatar/") || raw_avatar.starts_with("https://")) && raw_avatar.len() <= 300)
+                || ((raw_avatar.starts_with("/api/profile/avatar/")
+                    || raw_avatar.starts_with("https://"))
+                    && raw_avatar.len() <= 300)
             {
                 raw_avatar
             } else {
@@ -294,7 +351,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
         let retention = sanitize_retention(body.default_retention_days.unwrap_or(29));
         let who_msg = body.who_can_message.unwrap_or_else(|| "everyone".into());
         let who_call = body.who_can_call.unwrap_or_else(|| "everyone".into());
-        let hide_online = if body.hide_online_status.unwrap_or(0) != 0 { 1.0 } else { 0.0 };
+        let hide_online = if body.hide_online_status.unwrap_or(0) != 0 {
+            1.0
+        } else {
+            0.0
+        };
 
         db.prepare("INSERT INTO user_settings (user_id, default_retention_days, who_can_message, who_can_call, hide_online_status, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(user_id) DO UPDATE SET default_retention_days = excluded.default_retention_days, who_can_message = excluded.who_can_message, who_can_call = excluded.who_can_call, hide_online_status = excluded.hide_online_status, updated_at = excluded.updated_at")
             .bind(&[
@@ -323,11 +384,17 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
 
         let avatar_url = format!("/api/profile/avatar/{}", file_name);
         db.prepare("UPDATE users SET avatar_url = ?1 WHERE id = ?2")
-            .bind(&[JsValue::from_str(&avatar_url), JsValue::from_str(&ctx.user.id)])?
+            .bind(&[
+                JsValue::from_str(&avatar_url),
+                JsValue::from_str(&ctx.user.id),
+            ])?
             .run()
             .await?;
 
-        return json_ok(&serde_json::json!({ "ok": true, "avatar_url": avatar_url }), origin);
+        return json_ok(
+            &serde_json::json!({ "ok": true, "avatar_url": avatar_url }),
+            origin,
+        );
     }
 
     if method == Method::Get && path.starts_with("/api/profile/avatar/") {
@@ -346,8 +413,12 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
         let data = body.bytes().await?;
         let mut resp = Response::from_bytes(data)?;
         let _ = resp.headers_mut().set("Content-Type", "image/jpeg");
-        let _ = resp.headers_mut().set("Cache-Control", "public, max-age=86400");
-        let _ = resp.headers_mut().set("Access-Control-Allow-Origin", origin);
+        let _ = resp
+            .headers_mut()
+            .set("Cache-Control", "public, max-age=86400");
+        let _ = resp
+            .headers_mut()
+            .set("Access-Control-Allow-Origin", origin);
         return Ok(resp);
     }
 
@@ -378,7 +449,14 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
         return json_ok(&serde_json::json!({ "ok": true, "users": rows }), origin);
     }
 
-    if method == Method::Get && path.starts_with("/api/users/") && !path.ends_with("/search") && !path.ends_with("/me") && !path.ends_with("/blocked") && !path.ends_with("/contacts") && !path.ends_with("/e2ee-key") {
+    if method == Method::Get
+        && path.starts_with("/api/users/")
+        && !path.ends_with("/search")
+        && !path.ends_with("/me")
+        && !path.ends_with("/blocked")
+        && !path.ends_with("/contacts")
+        && !path.ends_with("/e2ee-key")
+    {
         let target_uid = path.trim_start_matches("/api/users/").trim();
         if !target_uid.is_empty() && !target_uid.contains('/') {
             let user_opt = db

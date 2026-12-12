@@ -32,7 +32,11 @@ fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     out
 }
 
-fn derive_session_key_hkdf(shared_secret: &[u8; 32], init_salt: &[u8; 4], resp_salt: &[u8; 4]) -> [u8; 32] {
+fn derive_session_key_hkdf(
+    shared_secret: &[u8; 32],
+    init_salt: &[u8; 4],
+    resp_salt: &[u8; 4],
+) -> [u8; 32] {
     let mut salt = [0u8; 20];
     salt[0..12].copy_from_slice(b"hg-proto-v1:");
     salt[12..16].copy_from_slice(init_salt);
@@ -103,7 +107,11 @@ impl HgCryptoState {
         self.peer_salt.copy_from_slice(&frame[43..47]);
         let secret = StaticSecret::from(self.secret_key);
         let shared = secret.diffie_hellman(&PublicKey::from(peer_pub));
-        self.shared_key = Some(derive_session_key_hkdf(shared.as_bytes(), &self.peer_salt, &self.local_salt));
+        self.shared_key = Some(derive_session_key_hkdf(
+            shared.as_bytes(),
+            &self.peer_salt,
+            &self.local_salt,
+        ));
         self.rx_max_seq = 0;
         self.rx_window = 0;
 
@@ -131,7 +139,9 @@ impl HgCryptoState {
     }
 
     fn check_replay(&mut self, seq: u32) -> bool {
-        if seq == 0 { return false; }
+        if seq == 0 {
+            return false;
+        }
         if self.rx_max_seq == 0 {
             self.rx_max_seq = seq;
             self.rx_window = 1;
@@ -139,14 +149,22 @@ impl HgCryptoState {
         }
         if seq > self.rx_max_seq {
             let shift = seq - self.rx_max_seq;
-            self.rx_window = if shift >= 64 { 1 } else { (self.rx_window << shift) | 1 };
+            self.rx_window = if shift >= 64 {
+                1
+            } else {
+                (self.rx_window << shift) | 1
+            };
             self.rx_max_seq = seq;
             true
         } else {
             let diff = self.rx_max_seq - seq;
-            if diff >= 64 { return false; }
+            if diff >= 64 {
+                return false;
+            }
             let mask = 1u64 << diff;
-            if (self.rx_window & mask) != 0 { return false; }
+            if (self.rx_window & mask) != 0 {
+                return false;
+            }
             self.rx_window |= mask;
             true
         }
@@ -155,7 +173,9 @@ impl HgCryptoState {
     pub fn encrypt(&mut self, opcode: u8, flags: u8, plain: &[u8]) -> Option<Vec<u8>> {
         let key = self.shared_key?;
         let c_len = plain.len() + TAG_LEN;
-        if c_len > u16::MAX as usize { return None; }
+        if c_len > u16::MAX as usize {
+            return None;
+        }
         if self.tx_seq == u32::MAX {
             return None;
         }
@@ -168,10 +188,15 @@ impl HgCryptoState {
         hdr[5..9].copy_from_slice(&seq.to_be_bytes());
         hdr[9..11].copy_from_slice(&(c_len as u16).to_be_bytes());
         let cipher = ChaCha20Poly1305::new(Key::from_slice(&key));
-        let ct = cipher.encrypt(
-            Nonce::from_slice(&self.nonce(true, seq)),
-            Payload { msg: plain, aad: &hdr },
-        ).ok()?;
+        let ct = cipher
+            .encrypt(
+                Nonce::from_slice(&self.nonce(true, seq)),
+                Payload {
+                    msg: plain,
+                    aad: &hdr,
+                },
+            )
+            .ok()?;
         let mut out = Vec::with_capacity(HEADER_LEN + ct.len());
         out.extend_from_slice(&hdr);
         out.extend_from_slice(&ct);
@@ -180,17 +205,28 @@ impl HgCryptoState {
 
     pub fn decrypt(&mut self, frame: &[u8]) -> Option<(u8, Vec<u8>)> {
         let key = self.shared_key?;
-        if frame.len() < HEADER_LEN + TAG_LEN || frame[0..3] != MAGIC { return None; }
+        if frame.len() < HEADER_LEN + TAG_LEN || frame[0..3] != MAGIC {
+            return None;
+        }
         let op = frame[3];
         let seq = u32::from_be_bytes([frame[5], frame[6], frame[7], frame[8]]);
         let d_len = u16::from_be_bytes([frame[9], frame[10]]) as usize;
-        if frame.len() != HEADER_LEN + d_len { return None; }
+        if frame.len() != HEADER_LEN + d_len {
+            return None;
+        }
         let cipher = ChaCha20Poly1305::new(Key::from_slice(&key));
-        let plain = cipher.decrypt(
-            Nonce::from_slice(&self.nonce(false, seq)),
-            Payload { msg: &frame[HEADER_LEN..], aad: &frame[0..HEADER_LEN] },
-        ).ok()?;
-        if !self.check_replay(seq) { return None; }
+        let plain = cipher
+            .decrypt(
+                Nonce::from_slice(&self.nonce(false, seq)),
+                Payload {
+                    msg: &frame[HEADER_LEN..],
+                    aad: &frame[0..HEADER_LEN],
+                },
+            )
+            .ok()?;
+        if !self.check_replay(seq) {
+            return None;
+        }
         Some((op, plain))
     }
 }

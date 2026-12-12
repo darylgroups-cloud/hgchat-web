@@ -41,8 +41,16 @@ pub fn resolve_origin(req: &Request, env: &Env) -> String {
         .var("ALLOWED_ORIGIN")
         .map(|v| v.to_string())
         .unwrap_or_else(|_| "https://hgchat.darylgroups.workers.dev".to_string());
-    let req_origin = req.headers().get("Origin").ok().flatten().unwrap_or_default();
-    if req_origin == allowed || req_origin == "https://localhost" || req_origin.starts_with("http://localhost:") {
+    let req_origin = req
+        .headers()
+        .get("Origin")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    if req_origin == allowed
+        || req_origin == "https://localhost"
+        || req_origin.starts_with("http://localhost:")
+    {
         req_origin
     } else {
         allowed
@@ -52,17 +60,32 @@ pub fn resolve_origin(req: &Request, env: &Env) -> String {
 pub fn apply_security_headers(mut resp: Response, origin: &str) -> Result<Response> {
     let h: &mut Headers = resp.headers_mut();
     h.set("Access-Control-Allow-Origin", origin)?;
-    h.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")?;
-    h.set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Id, X-Device-Name")?;
+    h.set(
+        "Access-Control-Allow-Methods",
+        "GET, POST, PUT, DELETE, OPTIONS",
+    )?;
+    h.set(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization, X-Device-Id, X-Device-Name",
+    )?;
     h.set("Access-Control-Max-Age", "86400")?;
     h.set("X-Frame-Options", "DENY")?;
     h.set("X-Content-Type-Options", "nosniff")?;
     h.set("Referrer-Policy", "strict-origin-when-cross-origin")?;
-    h.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload")?;
-    h.set("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()")?;
+    h.set(
+        "Strict-Transport-Security",
+        "max-age=31536000; includeSubDomains; preload",
+    )?;
+    h.set(
+        "Permissions-Policy",
+        "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()",
+    )?;
     h.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")?;
     h.set("Cross-Origin-Resource-Policy", "same-origin")?;
-    h.set("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet, noimageindex")?;
+    h.set(
+        "X-Robots-Tag",
+        "noindex, nofollow, noarchive, nosnippet, noimageindex",
+    )?;
     h.set("X-Permitted-Cross-Domain-Policies", "none")?;
     h.set(
         "Content-Security-Policy",
@@ -73,7 +96,9 @@ pub fn apply_security_headers(mut resp: Response, origin: &str) -> Result<Respon
 
 pub fn json_ok<T: serde::Serialize>(data: &T, origin: &str) -> Result<Response> {
     let mut resp = Response::from_json(data)?;
-    let _ = resp.headers_mut().set("Cache-Control", "no-store, no-cache, must-revalidate");
+    let _ = resp
+        .headers_mut()
+        .set("Cache-Control", "no-store, no-cache, must-revalidate");
     let _ = resp.headers_mut().set("Pragma", "no-cache");
     apply_security_headers(resp, origin)
 }
@@ -81,7 +106,9 @@ pub fn json_ok<T: serde::Serialize>(data: &T, origin: &str) -> Result<Response> 
 pub fn json_err(status: u16, msg: &str, origin: &str) -> Result<Response> {
     let body = serde_json::json!({ "ok": false, "error": msg });
     let mut resp = Response::from_json(&body)?.with_status(status);
-    let _ = resp.headers_mut().set("Cache-Control", "no-store, no-cache, must-revalidate");
+    let _ = resp
+        .headers_mut()
+        .set("Cache-Control", "no-store, no-cache, must-revalidate");
     let _ = resp.headers_mut().set("Pragma", "no-cache");
     apply_security_headers(resp, origin)
 }
@@ -122,29 +149,91 @@ pub fn verify_totp_code(secret_b64: &str, code: &str) -> bool {
 pub fn is_blocked_bot_or_scanner(req: &Request) -> Option<&'static str> {
     let path_low = req.path().to_ascii_lowercase();
     const PROBE_PATHS: &[&str] = &[
-        "/.env", "/.dev.vars", "/wrangler.toml", "/.git", "/wp-admin",
-        "/wp-login", "/phpmyadmin", "/.aws", "/actuator", "/server-status",
-        "/.ds_store", "/cgi-bin", "/xmlrpc.php"
+        "/.env",
+        "/.dev.vars",
+        "/wrangler.toml",
+        "/.git",
+        "/wp-admin",
+        "/wp-login",
+        "/phpmyadmin",
+        "/.aws",
+        "/actuator",
+        "/server-status",
+        "/.ds_store",
+        "/cgi-bin",
+        "/xmlrpc.php",
     ];
-    if PROBE_PATHS.iter().any(|p| path_low == *p || path_low.starts_with(&format!("{}/", p))) {
+    if PROBE_PATHS
+        .iter()
+        .any(|p| path_low == *p || path_low.starts_with(&format!("{}/", p)))
+    {
         return Some("ACCESS_DENIED");
     }
-    let ua = req.headers().get("User-Agent").ok().flatten().unwrap_or_default();
+    let ua = req
+        .headers()
+        .get("User-Agent")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     let ua_trim = ua.trim();
     if ua_trim.len() < 12 {
         return Some("ACCESS_DENIED");
     }
     let ua_low = ua_trim.to_ascii_lowercase();
     const BOT_SIGS: &[&str] = &[
-        "curl/", "wget/", "python-requests", "python-urllib", "aiohttp", "httpx",
-        "go-http-client", "scrapy", "headlesschrome", "puppeteer", "playwright",
-        "selenium", "phantomjs", "sqlmap", "nikto", "nmap", "masscan", "zgrab",
-        "gobuster", "dirbuster", "wfuzz", "ffuf", "nuclei", "acunetix", "nessus",
-        "burpsuite", "gptbot", "chatgpt-user", "ccbot", "bytespider", "claudebot",
-        "anthropic-ai", "google-extended", "ahrefsbot", "semrushbot", "mj12bot",
-        "dotbot", "petalbot", "yandexbot", "baiduspider", "bingbot", "googlebot",
-        "applebot", "facebookexternalhit", "twitterbot", "linkedinbot", "slackbot",
-        "discordbot", "telegrambot", "whatsapp", "bot/", "spider/", "crawler"
+        "curl/",
+        "wget/",
+        "python-requests",
+        "python-urllib",
+        "aiohttp",
+        "httpx",
+        "go-http-client",
+        "scrapy",
+        "headlesschrome",
+        "puppeteer",
+        "playwright",
+        "selenium",
+        "phantomjs",
+        "sqlmap",
+        "nikto",
+        "nmap",
+        "masscan",
+        "zgrab",
+        "gobuster",
+        "dirbuster",
+        "wfuzz",
+        "ffuf",
+        "nuclei",
+        "acunetix",
+        "nessus",
+        "burpsuite",
+        "gptbot",
+        "chatgpt-user",
+        "ccbot",
+        "bytespider",
+        "claudebot",
+        "anthropic-ai",
+        "google-extended",
+        "ahrefsbot",
+        "semrushbot",
+        "mj12bot",
+        "dotbot",
+        "petalbot",
+        "yandexbot",
+        "baiduspider",
+        "bingbot",
+        "googlebot",
+        "applebot",
+        "facebookexternalhit",
+        "twitterbot",
+        "linkedinbot",
+        "slackbot",
+        "discordbot",
+        "telegrambot",
+        "whatsapp",
+        "bot/",
+        "spider/",
+        "crawler",
     ];
     if BOT_SIGS.iter().any(|sig| ua_low.contains(sig)) {
         return Some("ACCESS_DENIED");
@@ -158,8 +247,16 @@ pub fn is_blocked_bot_or_scanner(req: &Request) -> Option<&'static str> {
         return Some("ACCESS_DENIED");
     }
     let m = req.method();
-    if matches!(m, worker::Method::Post | worker::Method::Put | worker::Method::Delete | worker::Method::Patch) {
-        let fetch_site = req.headers().get("Sec-Fetch-Site").ok().flatten().unwrap_or_default();
+    if matches!(
+        m,
+        worker::Method::Post | worker::Method::Put | worker::Method::Delete | worker::Method::Patch
+    ) {
+        let fetch_site = req
+            .headers()
+            .get("Sec-Fetch-Site")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         if fetch_site.eq_ignore_ascii_case("cross-site") {
             return Some("ACCESS_DENIED");
         }
@@ -180,7 +277,10 @@ fn has_invisible_or_bidi_unicode(s: &str) -> bool {
     })
 }
 
-pub fn validate_upload_security(file_name: &str, mime_type: &str) -> std::result::Result<(), String> {
+pub fn validate_upload_security(
+    file_name: &str,
+    mime_type: &str,
+) -> std::result::Result<(), String> {
     let clean = file_name.trim();
     if clean.is_empty() || clean.len() > 180 {
         return Err("Ten tep khong hop le hoac vuot qua 180 ky tu".to_string());
@@ -196,11 +296,10 @@ pub fn validate_upload_security(file_name: &str, mime_type: &str) -> std::result
         return Err("Tep bat buoc phai co phan mo rong hop le".to_string());
     }
     const DANGEROUS_EXTS: &[&str] = &[
-        "exe", "msi", "bat", "cmd", "scr", "pif", "vbs", "vbe", "js", "jse",
-        "wsf", "wsh", "ps1", "psm1", "apk", "ipa", "deb", "rpm", "dmg", "pkg",
-        "sh", "bash", "bin", "elf", "dll", "sys", "drv", "iso", "img", "vhd",
-        "vhdx", "lnk", "hta", "chm", "reg", "jar", "html", "htm", "xhtml",
-        "svg", "xml", "php", "jsp", "asp", "aspx", "cgi", "pl", "py", "rb"
+        "exe", "msi", "bat", "cmd", "scr", "pif", "vbs", "vbe", "js", "jse", "wsf", "wsh", "ps1",
+        "psm1", "apk", "ipa", "deb", "rpm", "dmg", "pkg", "sh", "bash", "bin", "elf", "dll", "sys",
+        "drv", "iso", "img", "vhd", "vhdx", "lnk", "hta", "chm", "reg", "jar", "html", "htm",
+        "xhtml", "svg", "xml", "php", "jsp", "asp", "aspx", "cgi", "pl", "py", "rb",
     ];
     if parts.len() > 2 {
         for mid in &parts[1..parts.len() - 1] {
@@ -242,11 +341,27 @@ pub fn validate_upload_security(file_name: &str, mime_type: &str) -> std::result
         "zip" => &["application/zip", "application/x-zip-compressed"],
         "rar" => &["application/vnd.rar", "application/x-rar-compressed"],
         "7z" => &["application/x-7z-compressed"],
-        _ => return Err(format!("Dinh dang .{} bi chan theo chinh sach bao mat", ext)),
+        _ => {
+            return Err(format!(
+                "Dinh dang .{} bi chan theo chinh sach bao mat",
+                ext
+            ))
+        }
     };
-    let norm_mime = mime_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-    if !norm_mime.is_empty() && norm_mime != "application/octet-stream" && !allowed_mimes.contains(&norm_mime.as_str()) {
-        return Err(format!("Loai noi dung ({}) khong khop voi duoi tep .{}", norm_mime, ext));
+    let norm_mime = mime_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if !norm_mime.is_empty()
+        && norm_mime != "application/octet-stream"
+        && !allowed_mimes.contains(&norm_mime.as_str())
+    {
+        return Err(format!(
+            "Loai noi dung ({}) khong khop voi duoi tep .{}",
+            norm_mime, ext
+        ));
     }
     Ok(())
 }
@@ -260,24 +375,42 @@ pub fn validate_message_security(content: &str) -> std::result::Result<(), Strin
     }
     let low = content.to_ascii_lowercase();
     const BAD_SCHEMES: &[&str] = &[
-        "javascript:", "data:text/html", "data:application/", "data:image/svg",
-        "vbscript:", "file://", "intent://", "ms-appx:", "filesystem:"
+        "javascript:",
+        "data:text/html",
+        "data:application/",
+        "data:image/svg",
+        "vbscript:",
+        "file://",
+        "intent://",
+        "ms-appx:",
+        "filesystem:",
     ];
     if BAD_SCHEMES.iter().any(|s| low.contains(s)) {
         return Err("Lien ket chua giao thuc nguy hiem bi chan".to_string());
     }
     const EXEC_URL_EXTS: &[&str] = &[
-        ".exe", ".msi", ".bat", ".cmd", ".scr", ".pif", ".vbs", ".vbe", ".js",
-        ".jse", ".wsf", ".wsh", ".ps1", ".psm1", ".apk", ".ipa", ".deb", ".rpm",
-        ".dmg", ".pkg", ".sh", ".bash", ".bin", ".elf", ".dll", ".sys", ".drv",
-        ".iso", ".img", ".vhd", ".vhdx", ".lnk", ".hta", ".chm", ".reg", ".jar"
+        ".exe", ".msi", ".bat", ".cmd", ".scr", ".pif", ".vbs", ".vbe", ".js", ".jse", ".wsf",
+        ".wsh", ".ps1", ".psm1", ".apk", ".ipa", ".deb", ".rpm", ".dmg", ".pkg", ".sh", ".bash",
+        ".bin", ".elf", ".dll", ".sys", ".drv", ".iso", ".img", ".vhd", ".vhdx", ".lnk", ".hta",
+        ".chm", ".reg", ".jar",
     ];
     for raw_tok in content.split_whitespace() {
-        let tok = raw_tok.trim_matches(&['"', '\'', '(', ')', '[', ']', '{', '}', '<', '>', '.', ',', ';', '!', '?'][..]);
+        let tok = raw_tok.trim_matches(
+            &[
+                '"', '\'', '(', ')', '[', ']', '{', '}', '<', '>', '.', ',', ';', '!', '?',
+            ][..],
+        );
         let tok_low = tok.to_ascii_lowercase();
-        let after_scheme = tok_low.strip_prefix("https://")
+        let after_scheme = tok_low
+            .strip_prefix("https://")
             .or_else(|| tok_low.strip_prefix("http://"))
-            .or_else(|| if tok_low.starts_with("www.") { Some(tok_low.as_str()) } else { None });
+            .or_else(|| {
+                if tok_low.starts_with("www.") {
+                    Some(tok_low.as_str())
+                } else {
+                    None
+                }
+            });
         if let Some(rest) = after_scheme {
             let authority = rest.split(&['/', '?', '#'][..]).next().unwrap_or("");
             if authority.contains('@') {
@@ -285,18 +418,26 @@ pub fn validate_message_security(content: &str) -> std::result::Result<(), Strin
             }
             let host = authority.split(':').next().unwrap_or("");
             if host.contains("xn--") {
-                return Err("Chan ten mien quoc te hoa Punycode (xn--) co nguy co gia mao".to_string());
+                return Err(
+                    "Chan ten mien quoc te hoa Punycode (xn--) co nguy co gia mao".to_string(),
+                );
             }
             if host.starts_with('[') && host.ends_with(']') {
                 return Err("Chan lien ket tro truc tiep toi dia chi IPv6".to_string());
             }
             let octets: Vec<&str> = host.split('.').collect();
-            if octets.len() == 4 && octets.iter().all(|o| !o.is_empty() && o.chars().all(|c| c.is_ascii_digit())) {
+            if octets.len() == 4
+                && octets
+                    .iter()
+                    .all(|o| !o.is_empty() && o.chars().all(|c| c.is_ascii_digit()))
+            {
                 return Err("Chan lien ket tro truc tiep toi dia chi IP tran".to_string());
             }
             let path_only = rest.split(&['?', '#'][..]).next().unwrap_or("");
             if EXEC_URL_EXTS.iter().any(|ext| path_only.ends_with(ext)) {
-                return Err("Chan lien ket tai truc tiep tep thuc thi/cai dat nguy hiem".to_string());
+                return Err(
+                    "Chan lien ket tai truc tiep tep thuc thi/cai dat nguy hiem".to_string()
+                );
             }
         }
     }
@@ -306,8 +447,17 @@ pub fn validate_message_security(content: &str) -> std::result::Result<(), Strin
 pub fn is_honeypot_trap_path(path: &str) -> bool {
     let p = path.to_ascii_lowercase();
     const TRAPS: &[&str] = &[
-        "/.env", "/.git/", "/.aws/", "/.ssh/", "/wp-admin", "/wp-login.php",
-        "/phpmyadmin", "/actuator", "/phpinfo.php", "/server-status", "/.ds_store"
+        "/.env",
+        "/.git/",
+        "/.aws/",
+        "/.ssh/",
+        "/wp-admin",
+        "/wp-login.php",
+        "/phpmyadmin",
+        "/actuator",
+        "/phpinfo.php",
+        "/server-status",
+        "/.ds_store",
     ];
     TRAPS.iter().any(|t| p == *t || p.starts_with(t))
 }

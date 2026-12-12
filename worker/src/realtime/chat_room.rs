@@ -87,7 +87,8 @@ impl DurableObject for ChatRoom {
                     let _ = sock.close(Some(4001), Some("session_kicked"));
                 }
             }
-            if ev_type == "webrtc_hangup" || ev_type == "webrtc_busy" || ev_type == "call_declined" {
+            if ev_type == "webrtc_hangup" || ev_type == "webrtc_busy" || ev_type == "call_declined"
+            {
                 let _ = self.state.storage().delete("cached_call").await;
             }
             return Response::ok("ok");
@@ -214,13 +215,23 @@ impl DurableObject for ChatRoom {
                 let _ = ws.close(Some(4003), Some("Authentication required"));
                 return Ok(());
             }
-            let token = payload.get("token").and_then(|v| v.as_str()).unwrap_or_default().trim();
-            let req_dev = payload.get("device_id").and_then(|v| v.as_str()).unwrap_or_default().trim();
+            let token = payload
+                .get("token")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .trim();
+            let req_dev = payload
+                .get("device_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .trim();
             let Ok(proj_var) = self.env.var("FIREBASE_PROJECT_ID") else {
                 let _ = ws.close(Some(1011), Some("Server config error"));
                 return Ok(());
             };
-            let Ok((uid, _email, name, _pic)) = verify_firebase_token(token, &proj_var.to_string()).await else {
+            let Ok((uid, _email, name, _pic)) =
+                verify_firebase_token(token, &proj_var.to_string()).await
+            else {
                 let _ = ws.close(Some(4001), Some("Invalid auth token"));
                 return Ok(());
             };
@@ -233,12 +244,20 @@ impl DurableObject for ChatRoom {
                 return Ok(());
             };
             if sender.is_inbox {
-                let eff_dev = if !req_dev.is_empty() { req_dev } else { sender.device_id.as_str() };
+                let eff_dev = if !req_dev.is_empty() {
+                    req_dev
+                } else {
+                    sender.device_id.as_str()
+                };
                 if !eff_dev.is_empty() {
                     let dev_key = format!("{}_{}", uid, eff_dev);
-                    if let Ok(stmt) = db.prepare("SELECT is_revoked FROM devices WHERE id = ?1").bind(&[JsValue::from_str(&dev_key)]) {
+                    if let Ok(stmt) = db
+                        .prepare("SELECT is_revoked FROM devices WHERE id = ?1")
+                        .bind(&[JsValue::from_str(&dev_key)])
+                    {
                         if let Ok(Some(row)) = stmt.first::<Value>(None).await {
-                            let revoked = row.get("is_revoked").and_then(|v| v.as_i64()).unwrap_or(0);
+                            let revoked =
+                                row.get("is_revoked").and_then(|v| v.as_i64()).unwrap_or(0);
                             if revoked != 0 {
                                 let _ = ws.close(Some(4001), Some("SESSION_KICKED"));
                                 return Ok(());
@@ -316,12 +335,19 @@ impl DurableObject for ChatRoom {
         let now = now_ms();
         if let Some(obj) = payload.as_object_mut() {
             obj.insert("sender_id".into(), Value::String(sender.user_id.clone()));
-            obj.insert("sender_name".into(), Value::String(sender.display_name.clone()));
+            obj.insert(
+                "sender_name".into(),
+                Value::String(sender.display_name.clone()),
+            );
             obj.insert("server_ts".into(), Value::Number(now.into()));
         }
 
         let outbound = payload.to_string();
-        let out_op = if opcode == OP_EPHEMERAL { OP_EPHEMERAL } else { OP_MSG_BIN };
+        let out_op = if opcode == OP_EPHEMERAL {
+            OP_EPHEMERAL
+        } else {
+            OP_MSG_BIN
+        };
 
         let msg_call_id = payload
             .get("call_id")
@@ -340,9 +366,20 @@ impl DurableObject for ChatRoom {
             };
             let _ = self.state.storage().put("cached_call", &cached).await;
         } else if msg_type == "webrtc_ice" {
-            if let Ok(Some(mut cached)) = self.state.storage().get::<CachedCallPayload>("cached_call").await {
-                let same_call = cached.call_id.is_empty() || msg_call_id.is_empty() || cached.call_id == msg_call_id;
-                if cached.sender_id == sender.user_id && same_call && now - cached.ts < 45_000 && cached.ice_list.len() < 64 {
+            if let Ok(Some(mut cached)) = self
+                .state
+                .storage()
+                .get::<CachedCallPayload>("cached_call")
+                .await
+            {
+                let same_call = cached.call_id.is_empty()
+                    || msg_call_id.is_empty()
+                    || cached.call_id == msg_call_id;
+                if cached.sender_id == sender.user_id
+                    && same_call
+                    && now - cached.ts < 45_000
+                    && cached.ice_list.len() < 64
+                {
                     if outbound.contains("relay") {
                         cached.ice_list.push(outbound.clone());
                     } else {
@@ -351,51 +388,123 @@ impl DurableObject for ChatRoom {
                     let _ = self.state.storage().put("cached_call", &cached).await;
                 }
             }
-        } else if msg_type == "webrtc_hangup" || msg_type == "webrtc_busy" || msg_type == "call_declined" {
+        } else if msg_type == "webrtc_hangup"
+            || msg_type == "webrtc_busy"
+            || msg_type == "call_declined"
+        {
             let _ = self.state.storage().delete("cached_call").await;
         } else if msg_type == "sfu_joined" {
-            let mut sfu_list: Vec<String> = self.state.storage().get("cached_sfu_events").await.ok().flatten().unwrap_or_default();
+            let mut sfu_list: Vec<String> = self
+                .state
+                .storage()
+                .get("cached_sfu_events")
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default();
             sfu_list.retain(|raw| {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) {
-                    let uid = v.get("sender_id").or_else(|| v.get("user_id")).and_then(|x| x.as_str()).unwrap_or_default();
-                    let cid = v.get("call_id").and_then(|x| x.as_str()).unwrap_or_default();
-                    let ts = v.get("server_ts").or_else(|| v.get("ts")).and_then(|x| x.as_i64()).unwrap_or(0);
+                    let uid = v
+                        .get("sender_id")
+                        .or_else(|| v.get("user_id"))
+                        .and_then(|x| x.as_str())
+                        .unwrap_or_default();
+                    let cid = v
+                        .get("call_id")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or_default();
+                    let ts = v
+                        .get("server_ts")
+                        .or_else(|| v.get("ts"))
+                        .and_then(|x| x.as_i64())
+                        .unwrap_or(0);
                     let same_call = msg_call_id.is_empty() || cid.is_empty() || cid == msg_call_id;
                     return uid != sender.user_id && same_call && (now - ts < 3_600_000);
                 }
                 false
             });
             sfu_list.push(outbound.clone());
-            worker::console_log!("[HG-SFU] join user={} call={} active_peers={}", sender.user_id, msg_call_id, sfu_list.len());
-            let _ = self.state.storage().put("cached_sfu_events", &sfu_list).await;
+            worker::console_log!(
+                "[HG-SFU] join user={} call={} active_peers={}",
+                sender.user_id,
+                msg_call_id,
+                sfu_list.len()
+            );
+            let _ = self
+                .state
+                .storage()
+                .put("cached_sfu_events", &sfu_list)
+                .await;
         } else if msg_type == "sfu_left" {
-            if let Ok(Some(mut sfu_list)) = self.state.storage().get::<Vec<String>>("cached_sfu_events").await {
+            if let Ok(Some(mut sfu_list)) = self
+                .state
+                .storage()
+                .get::<Vec<String>>("cached_sfu_events")
+                .await
+            {
                 sfu_list.retain(|raw| {
                     serde_json::from_str::<serde_json::Value>(raw)
                         .ok()
-                        .and_then(|v| v.get("sender_id").or_else(|| v.get("user_id")).and_then(|x| x.as_str()).map(|u| u != sender.user_id))
+                        .and_then(|v| {
+                            v.get("sender_id")
+                                .or_else(|| v.get("user_id"))
+                                .and_then(|x| x.as_str())
+                                .map(|u| u != sender.user_id)
+                        })
                         .unwrap_or(false)
                 });
-                let _ = self.state.storage().put("cached_sfu_events", &sfu_list).await;
+                let _ = self
+                    .state
+                    .storage()
+                    .put("cached_sfu_events", &sfu_list)
+                    .await;
             }
         } else if msg_type == "sfu_sync" {
-            if let Ok(Some(sfu_list)) = self.state.storage().get::<Vec<String>>("cached_sfu_events").await {
+            if let Ok(Some(sfu_list)) = self
+                .state
+                .storage()
+                .get::<Vec<String>>("cached_sfu_events")
+                .await
+            {
                 for ev_json in &sfu_list {
                     if let Ok(v) = serde_json::from_str::<serde_json::Value>(ev_json) {
-                        let uid = v.get("sender_id").or_else(|| v.get("user_id")).and_then(|x| x.as_str()).unwrap_or_default();
-                        let cid = v.get("call_id").and_then(|x| x.as_str()).unwrap_or_default();
-                        let ts = v.get("server_ts").or_else(|| v.get("ts")).and_then(|x| x.as_i64()).unwrap_or(0);
-                        let same_call = msg_call_id.is_empty() || cid.is_empty() || cid == msg_call_id;
+                        let uid = v
+                            .get("sender_id")
+                            .or_else(|| v.get("user_id"))
+                            .and_then(|x| x.as_str())
+                            .unwrap_or_default();
+                        let cid = v
+                            .get("call_id")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or_default();
+                        let ts = v
+                            .get("server_ts")
+                            .or_else(|| v.get("ts"))
+                            .and_then(|x| x.as_i64())
+                            .unwrap_or(0);
+                        let same_call =
+                            msg_call_id.is_empty() || cid.is_empty() || cid == msg_call_id;
                         if uid != sender.user_id && same_call && (now - ts < 3_600_000) {
-                            worker::console_log!("[HG-SFU] replay_peer to={} call={}", sender.user_id, msg_call_id);
+                            worker::console_log!(
+                                "[HG-SFU] replay_peer to={} call={}",
+                                sender.user_id,
+                                msg_call_id
+                            );
                             send_to_peer(&ws, OP_MSG_BIN, ev_json);
                         }
                     }
                 }
             }
         } else if msg_type == "webrtc_ready" {
-            if let Ok(Some(cached)) = self.state.storage().get::<CachedCallPayload>("cached_call").await {
-                let same_call = cached.call_id.is_empty() || msg_call_id.is_empty() || cached.call_id == msg_call_id;
+            if let Ok(Some(cached)) = self
+                .state
+                .storage()
+                .get::<CachedCallPayload>("cached_call")
+                .await
+            {
+                let same_call = cached.call_id.is_empty()
+                    || msg_call_id.is_empty()
+                    || cached.call_id == msg_call_id;
                 if cached.sender_id != sender.user_id && same_call && now - cached.ts < 45_000 {
                     send_to_peer(&ws, OP_MSG_BIN, &cached.offer_json);
                     for ice_json in &cached.ice_list {
@@ -405,7 +514,9 @@ impl DurableObject for ChatRoom {
             }
         }
 
-        let is_call_signal = msg_type.starts_with("webrtc_") || msg_type.starts_with("sfu_") || msg_type == "call_declined";
+        let is_call_signal = msg_type.starts_with("webrtc_")
+            || msg_type.starts_with("sfu_")
+            || msg_type == "call_declined";
         for sock in self.state.get_websockets() {
             let Ok(Some(peer)) = sock.deserialize_attachment::<WsSessionMeta>() else {
                 continue;
@@ -441,21 +552,36 @@ impl DurableObject for ChatRoom {
                 return Ok(());
             }
             let still_online = self.state.get_websockets().into_iter().any(|other| {
-                other.deserialize_attachment::<WsSessionMeta>()
+                other
+                    .deserialize_attachment::<WsSessionMeta>()
                     .ok()
                     .flatten()
                     .map(|m| m.user_id == meta.user_id && m.conn_id != meta.conn_id)
                     .unwrap_or(false)
             });
             if !still_online {
-                if let Ok(Some(mut sfu_list)) = self.state.storage().get::<Vec<String>>("cached_sfu_events").await {
+                if let Ok(Some(mut sfu_list)) = self
+                    .state
+                    .storage()
+                    .get::<Vec<String>>("cached_sfu_events")
+                    .await
+                {
                     let mut left_events: Vec<String> = Vec::new();
                     sfu_list.retain(|raw| {
                         if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) {
-                            let uid = v.get("user_id").and_then(|x| x.as_str()).unwrap_or_default();
+                            let uid = v
+                                .get("user_id")
+                                .and_then(|x| x.as_str())
+                                .unwrap_or_default();
                             if uid == meta.user_id {
-                                let sess = v.get("sfu_session_id").and_then(|x| x.as_str()).unwrap_or_default();
-                                let cid = v.get("call_id").and_then(|x| x.as_str()).unwrap_or_default();
+                                let sess = v
+                                    .get("sfu_session_id")
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or_default();
+                                let cid = v
+                                    .get("call_id")
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or_default();
                                 if !sess.is_empty() {
                                     left_events.push(
                                         serde_json::json!({
@@ -474,8 +600,16 @@ impl DurableObject for ChatRoom {
                         true
                     });
                     if !left_events.is_empty() {
-                        let _ = self.state.storage().put("cached_sfu_events", &sfu_list).await;
-                        worker::console_log!("[HG-SFU] disconnect_cleanup user={} count={}", meta.user_id, left_events.len());
+                        let _ = self
+                            .state
+                            .storage()
+                            .put("cached_sfu_events", &sfu_list)
+                            .await;
+                        worker::console_log!(
+                            "[HG-SFU] disconnect_cleanup user={} count={}",
+                            meta.user_id,
+                            left_events.len()
+                        );
                         for sock in self.state.get_websockets() {
                             for ev in &left_events {
                                 send_to_peer(&sock, OP_MSG_BIN, ev);

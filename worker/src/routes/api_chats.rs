@@ -1,17 +1,28 @@
 #![allow(unused_imports, dead_code)]
-use crate::middleware::security::{check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, verify_totp_code, validate_message_security, validate_upload_security};
+use super::api::*;
+use crate::middleware::security::{
+    check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, validate_message_security,
+    validate_upload_security, verify_totp_code,
+};
 use crate::models::{
     AcceptContactBody, AuthContext, ChatMemberInfo, ChatRow, ContactRow, MessageRow,
     PushSubscribeBody, RingCallBody, SaveContactBody, UserRow, UserSettingsRow,
 };
-use crate::services::r2_signer::{build_r2_presigned_url, presign_r2_multipart_abort, presign_r2_multipart_complete, presign_r2_multipart_init, presign_r2_multipart_part};
+use crate::services::r2_signer::{
+    build_r2_presigned_url, presign_r2_multipart_abort, presign_r2_multipart_complete,
+    presign_r2_multipart_init, presign_r2_multipart_part,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use wasm_bindgen::JsValue;
 use worker::*;
-use super::api::*;
 
-pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origin: &str) -> Result<Response> {
+pub(super) async fn handle(
+    mut req: Request,
+    env: &Env,
+    ctx: &AuthContext,
+    origin: &str,
+) -> Result<Response> {
     let path = req.path();
     let method = req.method();
     let db = env.d1("DB")?;
@@ -93,7 +104,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
 
         let chat_id = gen_id("chat");
         let invite_code = gen_id("inv");
-        let kind = if body.chat_type == "channel" { "channel" } else { "group" };
+        let kind = if body.chat_type == "channel" {
+            "channel"
+        } else {
+            "group"
+        };
         let title = body.title.unwrap_or_else(|| "Nhom moi".into());
         db.prepare("INSERT INTO chats (id, chat_type, title, retention_days, invite_code, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
             .bind(&[
@@ -177,7 +192,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             .bind(&[JsValue::from_str(chat_id), JsValue::from_str(&ctx.user.id)])?
             .first::<Value>(None)
             .await?
-            .and_then(|v| v.get("role").and_then(|r| r.as_str()).map(|s| s.to_string()));
+            .and_then(|v| {
+                v.get("role")
+                    .and_then(|r| r.as_str())
+                    .map(|s| s.to_string())
+            });
 
         let Some(role) = member_role else {
             return json_err(403, "Ban khong thuoc cuoc tro chuyen nay", origin);
@@ -200,7 +219,9 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                 .results::<Value>()?;
             let mut peer_obj: Value = Value::Null;
             if chat_row.chat_type == "direct" {
-                if let Some(p) = members.iter().find(|m| m.get("user_id").and_then(|v| v.as_str()) != Some(ctx.user.id.as_str())) {
+                if let Some(p) = members.iter().find(|m| {
+                    m.get("user_id").and_then(|v| v.as_str()) != Some(ctx.user.id.as_str())
+                }) {
                     let pid = p.get("user_id").and_then(|v| v.as_str()).unwrap_or("");
                     let pname = p.get("display_name").and_then(|v| v.as_str()).unwrap_or("");
                     let last_seen = p.get("last_seen").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -388,12 +409,15 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                     .first::<Value>(None)
                     .await
                     .unwrap_or(None);
-                return json_ok(&serde_json::json!({
-                    "ok": canonical_my_key.is_some(),
-                    "pending_existing_key": canonical_my_key.is_none(),
-                    "key": canonical_my_key,
-                    "current_key_version": current_ver
-                }), origin);
+                return json_ok(
+                    &serde_json::json!({
+                        "ok": canonical_my_key.is_some(),
+                        "pending_existing_key": canonical_my_key.is_none(),
+                        "key": canonical_my_key,
+                        "current_key_version": current_ver
+                    }),
+                    origin,
+                );
             }
 
             for env_item in &body.envelopes {
@@ -478,7 +502,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                     }
                 }
             }
-            return json_ok(&serde_json::json!({ "ok": true, "key": canonical_my_key, "current_key_version": final_ver }), origin);
+            return json_ok(
+                &serde_json::json!({ "ok": true, "key": canonical_my_key, "current_key_version": final_ver }),
+                origin,
+            );
         }
 
         if segs.len() == 2 && segs[1] == "members" && method == Method::Get {
@@ -488,7 +515,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                 .all()
                 .await?
                 .results::<ChatMemberInfo>()?;
-            return json_ok(&serde_json::json!({ "ok": true, "members": members }), origin);
+            return json_ok(
+                &serde_json::json!({ "ok": true, "members": members }),
+                origin,
+            );
         }
 
         if segs.len() == 1 && method == Method::Delete {
@@ -500,7 +530,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                 ])?
                 .run()
                 .await?;
-            return json_ok(&serde_json::json!({ "ok": true, "cleared_at": now }), origin);
+            return json_ok(
+                &serde_json::json!({ "ok": true, "cleared_at": now }),
+                origin,
+            );
         }
 
         if segs.len() == 2 && segs[1] == "leave" && method == Method::Post {
@@ -560,10 +593,18 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                 .bind(&[JsValue::from_str(chat_id)])?
                 .first::<Value>(None)
                 .await?
-                .and_then(|v| v.get("chat_type").and_then(|s| s.as_str()).map(|s| s.to_string()))
+                .and_then(|v| {
+                    v.get("chat_type")
+                        .and_then(|s| s.as_str())
+                        .map(|s| s.to_string())
+                })
                 .unwrap_or_else(|| "direct".into());
             if chat_kind != "direct" && role != "owner" && role != "admin" {
-                return json_err(403, "Chi quan tri vien moi duoc thay doi thoi gian tu huy", origin);
+                return json_err(
+                    403,
+                    "Chi quan tri vien moi duoc thay doi thoi gian tu huy",
+                    origin,
+                );
             }
             let Ok(body) = req.json::<RetentionBody>().await else {
                 return json_err(400, "Du lieu retention loi", origin);
@@ -573,7 +614,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                 .bind(&[JsValue::from_f64(days as f64), JsValue::from_str(chat_id)])?
                 .run()
                 .await?;
-            return json_ok(&serde_json::json!({ "ok": true, "retention_days": days }), origin);
+            return json_ok(
+                &serde_json::json!({ "ok": true, "retention_days": days }),
+                origin,
+            );
         }
 
         if segs.len() == 2 && segs[1] == "messages" && method == Method::Get {
@@ -702,8 +746,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                     if let Ok(id) = ns.id_from_name(chat_id) {
                         if let Ok(stub) = id.get_stub() {
                             let mut init = RequestInit::new();
-                            init.with_method(Method::Post).with_body(Some(JsValue::from_str(&ws_evt)));
-                            if let Ok(b_req) = Request::new_with_init("https://internal/broadcast", &init) {
+                            init.with_method(Method::Post)
+                                .with_body(Some(JsValue::from_str(&ws_evt)));
+                            if let Ok(b_req) =
+                                Request::new_with_init("https://internal/broadcast", &init)
+                            {
                                 let _ = stub.fetch_with_request(b_req).await;
                             }
                         }
@@ -752,21 +799,26 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             if let Err(reason) = validate_message_security(trimmed) {
                 return json_err(400, &reason, origin);
             }
-            db.prepare("UPDATE messages SET content = ?1, edited_at = ?2 WHERE id = ?3 AND sender_id = ?4")
-                .bind(&[
-                    JsValue::from_str(trimmed),
-                    JsValue::from_f64(now as f64),
-                    JsValue::from_str(msg_id),
-                    JsValue::from_str(&ctx.user.id),
-                ])?
-                .run()
-                .await?;
+            db.prepare(
+                "UPDATE messages SET content = ?1, edited_at = ?2 WHERE id = ?3 AND sender_id = ?4",
+            )
+            .bind(&[
+                JsValue::from_str(trimmed),
+                JsValue::from_f64(now as f64),
+                JsValue::from_str(msg_id),
+                JsValue::from_str(&ctx.user.id),
+            ])?
+            .run()
+            .await?;
             let updated = db
                 .prepare("SELECT * FROM messages WHERE id = ?1")
                 .bind(&[JsValue::from_str(msg_id)])?
                 .first::<MessageRow>(None)
                 .await?;
-            return json_ok(&serde_json::json!({ "ok": true, "message": updated }), origin);
+            return json_ok(
+                &serde_json::json!({ "ok": true, "message": updated }),
+                origin,
+            );
         }
         if segs.len() == 2 && segs[1] == "pin" && method == Method::Post {
             if let Some(m) = db
@@ -777,7 +829,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             {
                 let is_member = db
                     .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id = ?2")
-                    .bind(&[JsValue::from_str(&m.chat_id), JsValue::from_str(&ctx.user.id)])?
+                    .bind(&[
+                        JsValue::from_str(&m.chat_id),
+                        JsValue::from_str(&ctx.user.id),
+                    ])?
                     .first::<Value>(None)
                     .await?
                     .is_some();
@@ -786,10 +841,16 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                 }
                 let next_pin = if m.is_pinned == 0 { 1 } else { 0 };
                 db.prepare("UPDATE messages SET is_pinned = ?1 WHERE id = ?2")
-                    .bind(&[JsValue::from_f64(next_pin as f64), JsValue::from_str(msg_id)])?
+                    .bind(&[
+                        JsValue::from_f64(next_pin as f64),
+                        JsValue::from_str(msg_id),
+                    ])?
                     .run()
                     .await?;
-                return json_ok(&serde_json::json!({ "ok": true, "is_pinned": next_pin }), origin);
+                return json_ok(
+                    &serde_json::json!({ "ok": true, "is_pinned": next_pin }),
+                    origin,
+                );
             }
         }
         if segs.len() == 2 && segs[1] == "react" && method == Method::Post {
@@ -804,7 +865,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             {
                 let is_member = db
                     .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id = ?2")
-                    .bind(&[JsValue::from_str(&m.chat_id), JsValue::from_str(&ctx.user.id)])?
+                    .bind(&[
+                        JsValue::from_str(&m.chat_id),
+                        JsValue::from_str(&ctx.user.id),
+                    ])?
                     .first::<Value>(None)
                     .await?
                     .is_some();
@@ -827,7 +891,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                     .bind(&[JsValue::from_str(&updated_json), JsValue::from_str(msg_id)])?
                     .run()
                     .await?;
-                return json_ok(&serde_json::json!({ "ok": true, "reactions_json": updated_json }), origin);
+                return json_ok(
+                    &serde_json::json!({ "ok": true, "reactions_json": updated_json }),
+                    origin,
+                );
             }
         }
         if segs.len() == 1 && method == Method::Delete {
@@ -837,7 +904,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                 .first::<MessageRow>(None)
                 .await?
             else {
-                return json_err(404, "Khong tim thay tin nhan hoac khong co quyen thu hoi", origin);
+                return json_err(
+                    404,
+                    "Khong tim thay tin nhan hoac khong co quyen thu hoi",
+                    origin,
+                );
             };
             if !target_msg.media_key.is_empty() {
                 if let Ok(bucket) = env.bucket("MEDIA_BUCKET") {
@@ -862,7 +933,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                 .bind(&[JsValue::from_str(msg_id)])?
                 .first::<MessageRow>(None)
                 .await?;
-            return json_ok(&serde_json::json!({ "ok": true, "revoked": true, "message": revoked_row }), origin);
+            return json_ok(
+                &serde_json::json!({ "ok": true, "revoked": true, "message": revoked_row }),
+                origin,
+            );
         }
     }
 

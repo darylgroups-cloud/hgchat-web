@@ -13,7 +13,10 @@ use p256::{
 use sha2::Sha256;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use worker::{js_sys::{Array, Object, Reflect, Uint8Array}, Date, Env, Fetch, Headers, Method, Request, RequestInit};
+use worker::{
+    js_sys::{Array, Object, Reflect, Uint8Array},
+    Date, Env, Fetch, Headers, Method, Request, RequestInit,
+};
 
 use crate::models::PushSubscriptionRow;
 
@@ -24,11 +27,7 @@ fn extract_origin(endpoint: &str) -> Result<String, String> {
     Ok(endpoint[..scheme_idx + 3 + slash_idx].to_string())
 }
 
-fn build_vapid_jwt(
-    audience: &str,
-    exp_secs: u64,
-    vapid_priv_b64: &str,
-) -> Result<String, String> {
+fn build_vapid_jwt(audience: &str, exp_secs: u64, vapid_priv_b64: &str) -> Result<String, String> {
     let header_b64 = URL_SAFE_NO_PAD.encode(br#"{"typ":"JWT","alg":"ES256"}"#);
     let claims = serde_json::json!({
         "aud": audience,
@@ -62,16 +61,15 @@ fn encrypt_web_push_payload(
         .decode(auth_b64.trim())
         .map_err(|e| format!("auth decode: {e}"))?;
 
-    let ua_public = PublicKey::from_sec1_bytes(&ua_pub_bytes)
-        .map_err(|e| format!("ua pubkey: {e}"))?;
+    let ua_public =
+        PublicKey::from_sec1_bytes(&ua_pub_bytes).map_err(|e| format!("ua pubkey: {e}"))?;
 
     let mut salt = [0u8; 16];
     getrandom(&mut salt).map_err(|e| format!("salt rng: {e}"))?;
 
     let mut eph_bytes = [0u8; 32];
     getrandom(&mut eph_bytes).map_err(|e| format!("eph rng: {e}"))?;
-    let as_secret =
-        SecretKey::from_slice(&eph_bytes).map_err(|e| format!("as secret: {e}"))?;
+    let as_secret = SecretKey::from_slice(&eph_bytes).map_err(|e| format!("as secret: {e}"))?;
     let as_public = as_secret.public_key();
     let as_pub_bytes = EncodedPoint::from(as_public).to_bytes();
 
@@ -117,17 +115,36 @@ fn encrypt_web_push_payload(
     Ok(body)
 }
 
-
 fn pem_pkcs8_to_der(pem: &str) -> Result<Vec<u8>, String> {
-    let b64: String = pem.lines().filter(|l| !l.starts_with("-----") && !l.trim().is_empty()).map(|l| l.trim()).collect();
-    base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| format!("PEM decode: {e}"))
+    let b64: String = pem
+        .lines()
+        .filter(|l| !l.starts_with("-----") && !l.trim().is_empty())
+        .map(|l| l.trim())
+        .collect();
+    base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|e| format!("PEM decode: {e}"))
 }
 thread_local! { static FCM_TOK: std::cell::RefCell<Option<(String, String, u64)>> = const { std::cell::RefCell::new(None) }; }
 async fn mint_fcm_access_token(sa_json: &str) -> Result<(String, String), String> {
     let now_chk = (Date::now().as_millis() / 1000) as u64;
-    if let Some(hit) = FCM_TOK.with(|c| c.borrow().as_ref().and_then(|(pid, tok, exp)| if *exp > now_chk + 60 { Some((pid.clone(), tok.clone())) } else { None })) { return Ok(hit); }
-    let sa: serde_json::Value = serde_json::from_str(sa_json).map_err(|e| format!("SA JSON: {e}"))?;
-    let project_id = sa["project_id"].as_str().ok_or("No project_id")?.to_string();
+    if let Some(hit) = FCM_TOK.with(|c| {
+        c.borrow().as_ref().and_then(|(pid, tok, exp)| {
+            if *exp > now_chk + 60 {
+                Some((pid.clone(), tok.clone()))
+            } else {
+                None
+            }
+        })
+    }) {
+        return Ok(hit);
+    }
+    let sa: serde_json::Value =
+        serde_json::from_str(sa_json).map_err(|e| format!("SA JSON: {e}"))?;
+    let project_id = sa["project_id"]
+        .as_str()
+        .ok_or("No project_id")?
+        .to_string();
     let client_email = sa["client_email"].as_str().ok_or("No client_email")?;
     let private_key_pem = sa["private_key"].as_str().ok_or("No private_key")?;
     let now = (Date::now().as_millis() / 1000) as u64;
@@ -136,28 +153,93 @@ async fn mint_fcm_access_token(sa_json: &str) -> Result<(String, String), String
     let inp = format!("{}.{}", h, c);
     let der = pem_pkcs8_to_der(private_key_pem)?;
     let der_arr = Uint8Array::from(der.as_slice());
-    let subtle: Object = Reflect::get(&Reflect::get(&js_sys::global(), &JsValue::from_str("crypto")).map_err(|_|"no crypto")?, &JsValue::from_str("subtle")).map_err(|_|"no subtle")?.dyn_into().map_err(|_|"not obj")?;
+    let subtle: Object = Reflect::get(
+        &Reflect::get(&js_sys::global(), &JsValue::from_str("crypto")).map_err(|_| "no crypto")?,
+        &JsValue::from_str("subtle"),
+    )
+    .map_err(|_| "no subtle")?
+    .dyn_into()
+    .map_err(|_| "not obj")?;
     let alg = Object::new();
-    let _ = Reflect::set(&alg, &JsValue::from_str("name"), &JsValue::from_str("RSASSA-PKCS1-v1_5"));
-    let _ = Reflect::set(&alg, &JsValue::from_str("hash"), &JsValue::from_str("SHA-256"));
-    let usages = Array::new(); usages.push(&JsValue::from_str("sign"));
-    let import_fn: js_sys::Function = Reflect::get(&subtle, &JsValue::from_str("importKey")).map_err(|_|"no importKey")?.dyn_into().map_err(|_|"not fn")?;
-    let key = JsFuture::from(js_sys::Promise::from(import_fn.call5(&subtle, &JsValue::from_str("pkcs8"), &der_arr.buffer(), &alg, &JsValue::from_bool(false), &usages).map_err(|_|"call err")?)).await.map_err(|_|"await err")?;
-    let sign_fn: js_sys::Function = Reflect::get(&subtle, &JsValue::from_str("sign")).map_err(|_|"no sign")?.dyn_into().map_err(|_|"not fn")?;
+    let _ = Reflect::set(
+        &alg,
+        &JsValue::from_str("name"),
+        &JsValue::from_str("RSASSA-PKCS1-v1_5"),
+    );
+    let _ = Reflect::set(
+        &alg,
+        &JsValue::from_str("hash"),
+        &JsValue::from_str("SHA-256"),
+    );
+    let usages = Array::new();
+    usages.push(&JsValue::from_str("sign"));
+    let import_fn: js_sys::Function = Reflect::get(&subtle, &JsValue::from_str("importKey"))
+        .map_err(|_| "no importKey")?
+        .dyn_into()
+        .map_err(|_| "not fn")?;
+    let key = JsFuture::from(js_sys::Promise::from(
+        import_fn
+            .call5(
+                &subtle,
+                &JsValue::from_str("pkcs8"),
+                &der_arr.buffer(),
+                &alg,
+                &JsValue::from_bool(false),
+                &usages,
+            )
+            .map_err(|_| "call err")?,
+    ))
+    .await
+    .map_err(|_| "await err")?;
+    let sign_fn: js_sys::Function = Reflect::get(&subtle, &JsValue::from_str("sign"))
+        .map_err(|_| "no sign")?
+        .dyn_into()
+        .map_err(|_| "not fn")?;
     let msg_arr = Uint8Array::from(inp.as_bytes());
-    let sig_buf = JsFuture::from(js_sys::Promise::from(sign_fn.call3(&subtle, &JsValue::from_str("RSASSA-PKCS1-v1_5"), &key, &msg_arr.buffer()).map_err(|_|"sign err")?)).await.map_err(|_|"sign await err")?;
+    let sig_buf = JsFuture::from(js_sys::Promise::from(
+        sign_fn
+            .call3(
+                &subtle,
+                &JsValue::from_str("RSASSA-PKCS1-v1_5"),
+                &key,
+                &msg_arr.buffer(),
+            )
+            .map_err(|_| "sign err")?,
+    ))
+    .await
+    .map_err(|_| "sign await err")?;
     let sig_u8 = Uint8Array::new(&sig_buf);
-    let mut sig_vec = vec![0u8; sig_u8.length() as usize]; sig_u8.copy_to(&mut sig_vec);
-    let form = format!("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion={}.{}", inp, URL_SAFE_NO_PAD.encode(&sig_vec));
-    let hdrs = Headers::new(); let _ = hdrs.set("Content-Type", "application/x-www-form-urlencoded");
-    let mut init = RequestInit::new(); init.with_method(Method::Post).with_headers(hdrs).with_body(Some(JsValue::from_str(&form)));
-    let mut resp = Fetch::Request(Request::new_with_init("https://oauth2.googleapis.com/token", &init).map_err(|e|format!("{e}"))?).send().await.map_err(|e|format!("{e}"))?;
-    let tok: serde_json::Value = resp.json().await.map_err(|e|format!("{e}"))?;
+    let mut sig_vec = vec![0u8; sig_u8.length() as usize];
+    sig_u8.copy_to(&mut sig_vec);
+    let form = format!(
+        "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion={}.{}",
+        inp,
+        URL_SAFE_NO_PAD.encode(&sig_vec)
+    );
+    let hdrs = Headers::new();
+    let _ = hdrs.set("Content-Type", "application/x-www-form-urlencoded");
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post)
+        .with_headers(hdrs)
+        .with_body(Some(JsValue::from_str(&form)));
+    let mut resp = Fetch::Request(
+        Request::new_with_init("https://oauth2.googleapis.com/token", &init)
+            .map_err(|e| format!("{e}"))?,
+    )
+    .send()
+    .await
+    .map_err(|e| format!("{e}"))?;
+    let tok: serde_json::Value = resp.json().await.map_err(|e| format!("{e}"))?;
     let at = tok["access_token"].as_str().ok_or("no token")?.to_string();
     FCM_TOK.with(|c| *c.borrow_mut() = Some((project_id.clone(), at.clone(), now + 3000)));
     Ok((project_id, at))
 }
-async fn send_fcm_v1(project_id: &str, token: &str, fcm_token: &str, payload: &serde_json::Value) -> Result<u16, String> {
+async fn send_fcm_v1(
+    project_id: &str,
+    token: &str,
+    fcm_token: &str,
+    payload: &serde_json::Value,
+) -> Result<u16, String> {
     let kind = payload["kind"].as_str().unwrap_or("message");
     let call_id = payload["callId"]
         .as_str()
@@ -165,21 +247,37 @@ async fn send_fcm_v1(project_id: &str, token: &str, fcm_token: &str, payload: &s
         .unwrap_or("");
     let tag = payload["tag"].as_str().unwrap_or("");
     let chat_id = payload["chatId"].as_str().unwrap_or("");
-    let ttl = if kind == "call" { "35s" } else if kind == "call_ended" { "60s" } else { "86400s" };
+    let ttl = if kind == "call" {
+        "35s"
+    } else if kind == "call_ended" {
+        "60s"
+    } else {
+        "86400s"
+    };
     let caller_name = payload["callerName"]
         .as_str()
         .unwrap_or_else(|| payload["title"].as_str().unwrap_or("HG CHAT"));
-    let ts_str = payload["ts"].as_i64().map(|v| v.to_string()).unwrap_or_default();
+    let ts_str = payload["ts"]
+        .as_i64()
+        .map(|v| v.to_string())
+        .unwrap_or_default();
     let mut android_cfg = serde_json::json!({
         "priority": "HIGH",
         "ttl": ttl,
         "direct_boot_ok": true
     });
     if kind == "call" || kind == "call_ended" {
-        let key_suffix = if !call_id.is_empty() { call_id } else { chat_id };
+        let key_suffix = if !call_id.is_empty() {
+            call_id
+        } else {
+            chat_id
+        };
         if !key_suffix.is_empty() {
             if let Some(obj) = android_cfg.as_object_mut() {
-                obj.insert("collapse_key".to_string(), serde_json::Value::String(format!("hgcall_{}", key_suffix)));
+                obj.insert(
+                    "collapse_key".to_string(),
+                    serde_json::Value::String(format!("hgcall_{}", key_suffix)),
+                );
             }
         }
     }
@@ -201,12 +299,30 @@ async fn send_fcm_v1(project_id: &str, token: &str, fcm_token: &str, payload: &s
         }
     })
     .to_string();
-    let hdrs = Headers::new(); let _ = hdrs.set("Authorization", &format!("Bearer {}", token)); let _ = hdrs.set("Content-Type", "application/json");
-    let mut init = RequestInit::new(); init.with_method(Method::Post).with_headers(hdrs).with_body(Some(JsValue::from_str(&body)));
-    let url = format!("https://fcm.googleapis.com/v1/projects/{}/messages:send", project_id);
-    let mut resp = Fetch::Request(Request::new_with_init(&url, &init).map_err(|e| format!("{e}"))?).send().await.map_err(|e| format!("{e}"))?;
+    let hdrs = Headers::new();
+    let _ = hdrs.set("Authorization", &format!("Bearer {}", token));
+    let _ = hdrs.set("Content-Type", "application/json");
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post)
+        .with_headers(hdrs)
+        .with_body(Some(JsValue::from_str(&body)));
+    let url = format!(
+        "https://fcm.googleapis.com/v1/projects/{}/messages:send",
+        project_id
+    );
+    let mut resp = Fetch::Request(Request::new_with_init(&url, &init).map_err(|e| format!("{e}"))?)
+        .send()
+        .await
+        .map_err(|e| format!("{e}"))?;
     let st = resp.status_code();
-    if !(200..300).contains(&st) { worker::console_error!("[FCM v1] status={} kind={} err={}", st, kind, resp.text().await.unwrap_or_default()); }
+    if !(200..300).contains(&st) {
+        worker::console_error!(
+            "[FCM v1] status={} kind={} err={}",
+            st,
+            kind,
+            resp.text().await.unwrap_or_default()
+        );
+    }
     Ok(st)
 }
 
@@ -215,11 +331,19 @@ pub async fn send_push_to_user(
     target_user_id: &str,
     payload: &serde_json::Value,
 ) -> worker::Result<usize> {
-    let vapid_pair = match (env.secret("VAPID_PUBLIC_KEY"), env.secret("VAPID_PRIVATE_KEY")) { (Ok(a), Ok(b)) => Some((a.to_string(), b.to_string())), _ => None };
+    let vapid_pair = match (
+        env.secret("VAPID_PUBLIC_KEY"),
+        env.secret("VAPID_PRIVATE_KEY"),
+    ) {
+        (Ok(a), Ok(b)) => Some((a.to_string(), b.to_string())),
+        _ => None,
+    };
 
     let db = env.d1("DB")?;
     let subs = db
-        .prepare("SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?1")
+        .prepare(
+            "SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?1",
+        )
         .bind(&[JsValue::from_str(target_user_id)])?
         .all()
         .await?
@@ -235,7 +359,10 @@ pub async fn send_push_to_user(
         }
     }
 
-    let is_call = matches!(payload.get("kind").and_then(|v| v.as_str()), Some("call" | "call_ended"));
+    let is_call = matches!(
+        payload.get("kind").and_then(|v| v.as_str()),
+        Some("call" | "call_ended")
+    );
     let ttl_str = if is_call { "45" } else { "86400" };
     let payload_str = payload.to_string();
     let now_secs = (Date::now().as_millis() / 1000) as u64;
@@ -245,12 +372,22 @@ pub async fn send_push_to_user(
         if let Some(fcm_tok) = sub.endpoint.strip_prefix("fcm://") {
             if let Some((ref pid, ref atok)) = fcm_auth {
                 if let Ok(st) = send_fcm_v1(pid, atok, fcm_tok, payload).await {
-                    if (200..300).contains(&st) { delivered += 1; } else if st == 404 || st == 410 { let _ = db.prepare("DELETE FROM push_subscriptions WHERE id = ?1").bind(&[JsValue::from_str(&sub.id)])?.run().await; }
+                    if (200..300).contains(&st) {
+                        delivered += 1;
+                    } else if st == 404 || st == 410 {
+                        let _ = db
+                            .prepare("DELETE FROM push_subscriptions WHERE id = ?1")
+                            .bind(&[JsValue::from_str(&sub.id)])?
+                            .run()
+                            .await;
+                    }
                 }
             }
             continue;
         }
-        let Some((ref vapid_pub_str, ref vapid_priv_str)) = vapid_pair else { continue; };
+        let Some((ref vapid_pub_str, ref vapid_priv_str)) = vapid_pair else {
+            continue;
+        };
         let Ok(audience) = extract_origin(&sub.endpoint) else {
             continue;
         };
@@ -290,13 +427,18 @@ pub async fn send_push_to_user(
                     delivered += 1;
                 } else {
                     let err_txt = resp.text().await.unwrap_or_default();
-                    worker::console_error!("[WebPush] status={} audience={} err={}", status, audience, err_txt);
+                    worker::console_error!(
+                        "[WebPush] status={} audience={} err={}",
+                        status,
+                        audience,
+                        err_txt
+                    );
                     if status == 404 || status == 410 {
-                    let _ = db
-                        .prepare("DELETE FROM push_subscriptions WHERE id = ?1")
-                        .bind(&[JsValue::from_str(&sub.id)])?
-                        .run()
-                        .await;
+                        let _ = db
+                            .prepare("DELETE FROM push_subscriptions WHERE id = ?1")
+                            .bind(&[JsValue::from_str(&sub.id)])?
+                            .run()
+                            .await;
                     }
                 }
             }

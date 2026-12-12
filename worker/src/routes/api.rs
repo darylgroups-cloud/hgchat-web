@@ -1,10 +1,16 @@
 #![allow(unused_imports, dead_code, unused_mut)]
-use crate::middleware::security::{check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, verify_totp_code, validate_message_security, validate_upload_security};
+use crate::middleware::security::{
+    check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, validate_message_security,
+    validate_upload_security, verify_totp_code,
+};
 use crate::models::{
     AcceptContactBody, AuthContext, ChatMemberInfo, ChatRow, ContactRow, MessageRow,
     PushSubscribeBody, RingCallBody, SaveContactBody, UserRow, UserSettingsRow,
 };
-use crate::services::r2_signer::{build_r2_presigned_url, presign_r2_multipart_abort, presign_r2_multipart_complete, presign_r2_multipart_init, presign_r2_multipart_part};
+use crate::services::r2_signer::{
+    build_r2_presigned_url, presign_r2_multipart_abort, presign_r2_multipart_complete,
+    presign_r2_multipart_init, presign_r2_multipart_part,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use wasm_bindgen::JsValue;
@@ -233,7 +239,11 @@ pub(super) fn sanitize_retention(days: i64) -> i64 {
     }
 }
 
-pub(super) async fn is_blocked_between(db: &D1Database, user_a: &str, user_b: &str) -> Result<bool> {
+pub(super) async fn is_blocked_between(
+    db: &D1Database,
+    user_a: &str,
+    user_b: &str,
+) -> Result<bool> {
     let hit = db
         .prepare("SELECT id FROM blocks_reports WHERE kind = 'block' AND ((reporter_id = ?1 AND target_user_id = ?2) OR (reporter_id = ?2 AND target_user_id = ?1)) LIMIT 1")
         .bind(&[JsValue::from_str(user_a), JsValue::from_str(user_b)])?
@@ -262,7 +272,11 @@ pub(super) async fn check_contact_policy(
         .await
         .map_err(|e| e.to_string())?;
     if let Some(s) = settings {
-        let rule = if is_call { &s.who_can_call } else { &s.who_can_message };
+        let rule = if is_call {
+            &s.who_can_call
+        } else {
+            &s.who_can_message
+        };
         if rule == "nobody" {
             return Err("Nguoi dung nay da tat nhan tin nhan / cuoc goi tu nguoi la".into());
         }
@@ -275,7 +289,9 @@ pub(super) async fn check_contact_policy(
                 .await
                 .map_err(|e| e.to_string())?;
             if is_friend.is_none() {
-                return Err("Nguoi dung nay chi nhan tin nhan / cuoc goi tu ban be da ket ban".into());
+                return Err(
+                    "Nguoi dung nay chi nhan tin nhan / cuoc goi tu ban be da ket ban".into(),
+                );
             }
         }
     }
@@ -290,7 +306,9 @@ pub(super) async fn ensure_direct_chat(
     now: i64,
 ) -> Result<ChatRow> {
     if user_a == user_b {
-        return Err(worker::Error::RustError("Cannot create direct chat with yourself".into()));
+        return Err(worker::Error::RustError(
+            "Cannot create direct chat with yourself".into(),
+        ));
     }
     if let Some(mut existing) = db
         .prepare("SELECT c.* FROM chats c INNER JOIN chat_members m1 ON c.id = m1.chat_id INNER JOIN chat_members m2 ON c.id = m2.chat_id WHERE c.chat_type = 'direct' AND m1.user_id = ?1 AND m2.user_id = ?2 LIMIT 1")
@@ -356,18 +374,30 @@ pub(super) async fn ensure_direct_chat(
     Ok(created)
 }
 
-pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: &str) -> Result<Response> {
+pub async fn handle_api(
+    mut req: Request,
+    env: &Env,
+    ctx: &AuthContext,
+    origin: &str,
+) -> Result<Response> {
     let path = req.path();
     let method = req.method();
     let db = env.d1("DB")?;
     let now = now_ms();
 
     if path == "/api/session/claim" && method == Method::Post {
-        return json_ok(&serde_json::json!({ "ok": true, "device_id": ctx.device_id }), origin);
+        return json_ok(
+            &serde_json::json!({ "ok": true, "device_id": ctx.device_id }),
+            origin,
+        );
     }
 
     if !check_rate_limit(&format!("api:{}", ctx.user.id), 180, 60_000) {
-        return json_err(429, "Ban thao tac qua nhanh, vui long thu lai sau it phut", origin);
+        return json_err(
+            429,
+            "Ban thao tac qua nhanh, vui long thu lai sau it phut",
+            origin,
+        );
     }
 
     if ctx.requires_2fa && path != "/api/me" && path != "/api/2fa/verify" {
@@ -376,7 +406,10 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
 
     let _ = db
         .prepare("UPDATE users SET last_seen = ?1 WHERE id = ?2")
-        .bind(&[JsValue::from_f64(now as f64), JsValue::from_str(&ctx.user.id)])?
+        .bind(&[
+            JsValue::from_f64(now as f64),
+            JsValue::from_str(&ctx.user.id),
+        ])?
         .run()
         .await;
 
@@ -391,9 +424,7 @@ pub async fn handle_api(mut req: Request, env: &Env, ctx: &AuthContext, origin: 
         return super::api_account::handle(req, env, ctx, origin).await;
     }
 
-    if path == "/api/chats"
-        || path.starts_with("/api/chats/")
-        || path.starts_with("/api/messages/")
+    if path == "/api/chats" || path.starts_with("/api/chats/") || path.starts_with("/api/messages/")
     {
         return super::api_chats::handle(req, env, ctx, origin).await;
     }

@@ -1,6 +1,6 @@
-pub mod push;
 pub mod middleware;
 pub mod models;
+pub mod push;
 pub mod realtime;
 pub mod routes;
 pub mod services;
@@ -63,11 +63,18 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
 
     if path == "/robots.txt" {
         let mut resp = Response::ok("User-agent: *\nDisallow: /\n")?;
-        let _ = resp.headers_mut().set("Content-Type", "text/plain; charset=utf-8");
+        let _ = resp
+            .headers_mut()
+            .set("Content-Type", "text/plain; charset=utf-8");
         return apply_security_headers(resp, &origin);
     }
 
-    let client_ip = req.headers().get("CF-Connecting-IP").ok().flatten().unwrap_or_else(|| "unknown".to_string());
+    let client_ip = req
+        .headers()
+        .get("CF-Connecting-IP")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "unknown".to_string());
     if middleware::security::is_ip_honeypot_banned(&client_ip) {
         return json_err(403, "ACCESS_DENIED", &origin);
     }
@@ -76,11 +83,29 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
         return json_err(403, "ACCESS_DENIED", &origin);
     }
 
-    let is_ws = req.headers().get("Upgrade").ok().flatten().map(|v| v.eq_ignore_ascii_case("websocket")).unwrap_or(false);
+    let is_ws = req
+        .headers()
+        .get("Upgrade")
+        .ok()
+        .flatten()
+        .map(|v| v.eq_ignore_ascii_case("websocket"))
+        .unwrap_or(false);
     if is_ws {
-        let req_origin = req.headers().get("Origin").ok().flatten().unwrap_or_default();
-        let ua = req.headers().get("User-Agent").ok().flatten().unwrap_or_default();
-        let valid_ws = req_origin == origin || req_origin == "https://hgchat.darylgroups.workers.dev" || ua.starts_with("HgChatClient/");
+        let req_origin = req
+            .headers()
+            .get("Origin")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let ua = req
+            .headers()
+            .get("User-Agent")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let valid_ws = req_origin == origin
+            || req_origin == "https://hgchat.darylgroups.workers.dev"
+            || ua.starts_with("HgChatClient/");
         if !valid_ws {
             return json_err(403, "ACCESS_DENIED", &origin);
         }
@@ -95,12 +120,18 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
     }
 
     if let Some(bot_reason) = middleware::security::is_blocked_bot_or_scanner(&req) {
-        let _ = middleware::security::check_rate_limit(&format!("bot_ban:{}", client_ip), 1, 300_000);
+        let _ =
+            middleware::security::check_rate_limit(&format!("bot_ban:{}", client_ip), 1, 300_000);
         return json_err(403, bot_reason, &origin);
     }
 
-    let is_write = matches!(req.method(), Method::Post | Method::Put | Method::Delete | Method::Patch);
-    if is_write && !middleware::security::check_rate_limit(&format!("ip_w:{}", client_ip), 3000, 60_000) {
+    let is_write = matches!(
+        req.method(),
+        Method::Post | Method::Put | Method::Delete | Method::Patch
+    );
+    if is_write
+        && !middleware::security::check_rate_limit(&format!("ip_w:{}", client_ip), 3000, 60_000)
+    {
         return json_err(429, "Vuot gioi han tan suat ghi du lieu", &origin);
     }
     if !middleware::security::check_rate_limit(&format!("ip_r:{}", client_ip), 10000, 60_000) {
@@ -144,7 +175,10 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
 
     if path == "/api/realtime/notify" && req.method() == Method::Post {
         let auth_header = req.headers().get("Authorization")?.unwrap_or_default();
-        let token = auth_header.strip_prefix("Bearer ").unwrap_or_default().trim();
+        let token = auth_header
+            .strip_prefix("Bearer ")
+            .unwrap_or_default()
+            .trim();
         let project_id = env.var("FIREBASE_PROJECT_ID")?.to_string();
         let Ok((uid, _email, name, _pic)) = verify_firebase_token(token, &project_id).await else {
             return json_err(401, "Token khong hop le", &origin);
@@ -177,7 +211,11 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
             .bind(&[JsValue::from_str(&payload.chat_id)])?
             .first::<Value>(None)
             .await?
-            .and_then(|v| v.get("chat_type").and_then(|t| t.as_str()).map(|s| s.to_string()))
+            .and_then(|v| {
+                v.get("chat_type")
+                    .and_then(|t| t.as_str())
+                    .map(|s| s.to_string())
+            })
             .unwrap_or_else(|| "direct".to_string());
         let is_group_chat = chat_type_str != "direct";
 
@@ -231,7 +269,10 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
         };
     }
 
-    let resp = env.get_binding::<Fetcher>("ASSETS")?.fetch_request(req).await?;
+    let resp = env
+        .get_binding::<Fetcher>("ASSETS")?
+        .fetch_request(req)
+        .await?;
     let mut raw = resp;
     let st = raw.status_code();
     let hdrs = raw.headers().clone();

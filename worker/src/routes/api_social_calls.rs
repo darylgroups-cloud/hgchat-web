@@ -1,17 +1,28 @@
 #![allow(unused_imports, dead_code)]
-use crate::middleware::security::{check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, verify_totp_code, validate_message_security, validate_upload_security};
+use super::api::*;
+use crate::middleware::security::{
+    check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, validate_message_security,
+    validate_upload_security, verify_totp_code,
+};
 use crate::models::{
     AcceptContactBody, AuthContext, ChatMemberInfo, ChatRow, ContactRow, MessageRow,
     PushSubscribeBody, RingCallBody, SaveContactBody, UserRow, UserSettingsRow,
 };
-use crate::services::r2_signer::{build_r2_presigned_url, presign_r2_multipart_abort, presign_r2_multipart_complete, presign_r2_multipart_init, presign_r2_multipart_part};
+use crate::services::r2_signer::{
+    build_r2_presigned_url, presign_r2_multipart_abort, presign_r2_multipart_complete,
+    presign_r2_multipart_init, presign_r2_multipart_part,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use wasm_bindgen::JsValue;
 use worker::*;
-use super::api::*;
 
-pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origin: &str) -> Result<Response> {
+pub(super) async fn handle(
+    mut req: Request,
+    env: &Env,
+    ctx: &AuthContext,
+    origin: &str,
+) -> Result<Response> {
     let path = req.path();
     let method = req.method();
     let db = env.d1("DB")?;
@@ -19,9 +30,15 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
 
     if method == Method::Post && path == "/api/calls/ice-servers" {
         if !check_rate_limit(&format!("turn:{}", ctx.user.id), 12, 60_000) {
-            return json_err(429, "Yeu cau may chu cuoc goi qua nhanh, vui long cho giay lat", origin);
+            return json_err(
+                429,
+                "Yeu cau may chu cuoc goi qua nhanh, vui long cho giay lat",
+                origin,
+            );
         }
-        if let (Ok(turn_id), Ok(turn_token)) = (env.secret("TURN_KEY_ID"), env.secret("TURN_API_TOKEN")) {
+        if let (Ok(turn_id), Ok(turn_token)) =
+            (env.secret("TURN_KEY_ID"), env.secret("TURN_API_TOKEN"))
+        {
             let cf_url = format!(
                 "https://rtc.live.cloudflare.com/v1/turn/keys/{}/credentials/generate-ice-servers",
                 turn_id
@@ -47,8 +64,14 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                             }
                             if !servers.is_empty() {
                                 servers.retain(|s| !s.to_string().contains("google.com"));
-                                servers.insert(0, serde_json::json!({ "urls": "stun:stun.cloudflare.com:3478" }));
-                                return json_ok(&serde_json::json!({ "ok": true, "rtc": { "iceServers": servers } }), origin);
+                                servers.insert(
+                                    0,
+                                    serde_json::json!({ "urls": "stun:stun.cloudflare.com:3478" }),
+                                );
+                                return json_ok(
+                                    &serde_json::json!({ "ok": true, "rtc": { "iceServers": servers } }),
+                                    origin,
+                                );
                             }
                         }
                     }
@@ -165,7 +188,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             .and_then(|v| v.get("id").and_then(|s| s.as_str()).map(|s| s.to_string()));
 
         let Some(target_user_id) = resolved_target else {
-            return json_err(404, "Khong tim thay nguoi dung voi @username hoac ID nay", origin);
+            return json_err(
+                404,
+                "Khong tim thay nguoi dung voi @username hoac ID nay",
+                origin,
+            );
         };
         if target_user_id == ctx.user.id {
             return json_err(400, "Khong the tu ket ban voi chinh minh", origin);
@@ -181,19 +208,30 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             .await?
             .is_some();
         if already_friend {
-            for (a, b) in [(&ctx.user.id, &target_user_id), (&target_user_id, &ctx.user.id)] {
+            for (a, b) in [
+                (&ctx.user.id, &target_user_id),
+                (&target_user_id, &ctx.user.id),
+            ] {
                 let _ = db
                     .prepare("INSERT OR REPLACE INTO contacts (owner_id, contact_user_id, nickname, status, created_at) VALUES (?1, ?2, '', 'accepted', ?3)")
                     .bind(&[JsValue::from_str(a), JsValue::from_str(b), JsValue::from_f64(now as f64)])?
                     .run()
                     .await;
             }
-            return json_ok(&serde_json::json!({ "ok": true, "status": "accepted" }), origin);
+            return json_ok(
+                &serde_json::json!({ "ok": true, "status": "accepted" }),
+                origin,
+            );
         }
 
         let reverse_pending = db
-            .prepare("SELECT status FROM contacts WHERE owner_id = ?1 AND contact_user_id = ?2 LIMIT 1")
-            .bind(&[JsValue::from_str(&target_user_id), JsValue::from_str(&ctx.user.id)])?
+            .prepare(
+                "SELECT status FROM contacts WHERE owner_id = ?1 AND contact_user_id = ?2 LIMIT 1",
+            )
+            .bind(&[
+                JsValue::from_str(&target_user_id),
+                JsValue::from_str(&ctx.user.id),
+            ])?
             .first::<Value>(None)
             .await?
             .is_some();
@@ -230,7 +268,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                 }),
             )
             .await;
-            return json_ok(&serde_json::json!({ "ok": true, "status": "accepted", "chat": chat }), origin);
+            return json_ok(
+                &serde_json::json!({ "ok": true, "status": "accepted", "chat": chat }),
+                origin,
+            );
         }
 
         let nick = body.nickname.unwrap_or_default().trim().to_string();
@@ -267,7 +308,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
         )
         .await;
 
-        return json_ok(&serde_json::json!({ "ok": true, "status": "pending" }), origin);
+        return json_ok(
+            &serde_json::json!({ "ok": true, "status": "pending" }),
+            origin,
+        );
     }
 
     if method == Method::Post && path == "/api/contacts/accept" {
@@ -275,19 +319,33 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             return json_err(400, "Du lieu xac nhan ket ban loi", origin);
         };
         let pending = db
-            .prepare("SELECT status FROM contacts WHERE owner_id = ?1 AND contact_user_id = ?2 LIMIT 1")
-            .bind(&[JsValue::from_str(&body.requester_id), JsValue::from_str(&ctx.user.id)])?
+            .prepare(
+                "SELECT status FROM contacts WHERE owner_id = ?1 AND contact_user_id = ?2 LIMIT 1",
+            )
+            .bind(&[
+                JsValue::from_str(&body.requester_id),
+                JsValue::from_str(&ctx.user.id),
+            ])?
             .first::<Value>(None)
             .await?
             .is_some();
         if !pending {
-            return json_err(404, "Loi moi ket ban khong ton tai hoac da duoc xu ly", origin);
+            return json_err(
+                404,
+                "Loi moi ket ban khong ton tai hoac da duoc xu ly",
+                origin,
+            );
         }
 
-        db.prepare("UPDATE contacts SET status = 'accepted' WHERE owner_id = ?1 AND contact_user_id = ?2")
-            .bind(&[JsValue::from_str(&body.requester_id), JsValue::from_str(&ctx.user.id)])?
-            .run()
-            .await?;
+        db.prepare(
+            "UPDATE contacts SET status = 'accepted' WHERE owner_id = ?1 AND contact_user_id = ?2",
+        )
+        .bind(&[
+            JsValue::from_str(&body.requester_id),
+            JsValue::from_str(&ctx.user.id),
+        ])?
+        .run()
+        .await?;
         db.prepare("INSERT OR REPLACE INTO contacts (owner_id, contact_user_id, nickname, status, created_at) VALUES (?1, ?2, '', 'accepted', ?3)")
             .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(&body.requester_id), JsValue::from_f64(now as f64)])?
             .run()
@@ -349,7 +407,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
         if pub_key.is_empty() {
             return json_err(503, "Chua cau hinh VAPID_PUBLIC_KEY", origin);
         }
-        return json_ok(&serde_json::json!({ "ok": true, "public_key": pub_key }), origin);
+        return json_ok(
+            &serde_json::json!({ "ok": true, "public_key": pub_key }),
+            origin,
+        );
     }
 
     if method == Method::Post && path == "/api/push/subscribe" {
@@ -407,7 +468,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
         };
         let is_member = db
             .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id = ?2 LIMIT 1")
-            .bind(&[JsValue::from_str(&body.chat_id), JsValue::from_str(&ctx.user.id)])?
+            .bind(&[
+                JsValue::from_str(&body.chat_id),
+                JsValue::from_str(&ctx.user.id),
+            ])?
             .first::<Value>(None)
             .await?
             .is_some();
@@ -419,7 +483,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             .bind(&[JsValue::from_str(&body.chat_id)])?
             .first::<Value>(None)
             .await?
-            .and_then(|v| v.get("chat_type").and_then(|t| t.as_str()).map(|s| s.to_string()))
+            .and_then(|v| {
+                v.get("chat_type")
+                    .and_then(|t| t.as_str())
+                    .map(|s| s.to_string())
+            })
             .unwrap_or_else(|| "direct".to_string());
         let is_group_chat = chat_type_str != "direct";
         let is_video = body.video.unwrap_or(false);
@@ -427,7 +495,15 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
         let is_declined = body.declined.unwrap_or(false);
         let is_busy = body.busy.unwrap_or(false);
         let is_ended = body.ended.unwrap_or(false);
-        let reason_str = if is_busy { "busy" } else if is_declined { "declined" } else if is_missed { "missed" } else { "ended" };
+        let reason_str = if is_busy {
+            "busy"
+        } else if is_declined {
+            "declined"
+        } else if is_missed {
+            "missed"
+        } else {
+            "ended"
+        };
 
         let mut is_new_call_record = true;
         let is_single_member_group_reject =
@@ -449,8 +525,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                 if let Ok(id) = ns.id_from_name(&body.chat_id) {
                     if let Ok(stub) = id.get_stub() {
                         let mut init = RequestInit::new();
-                        init.with_method(Method::Post).with_body(Some(JsValue::from_str(&hangup_evt)));
-                        if let Ok(b_req) = Request::new_with_init("https://internal/broadcast", &init) {
+                        init.with_method(Method::Post)
+                            .with_body(Some(JsValue::from_str(&hangup_evt)));
+                        if let Ok(b_req) =
+                            Request::new_with_init("https://internal/broadcast", &init)
+                        {
                             let _ = stub.fetch_with_request(b_req).await;
                         }
                     }
@@ -521,8 +600,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                         if let Ok(id) = ns.id_from_name(&body.chat_id) {
                             if let Ok(stub) = id.get_stub() {
                                 let mut init = RequestInit::new();
-                                init.with_method(Method::Post).with_body(Some(JsValue::from_str(&ws_call_msg)));
-                                if let Ok(b_req) = Request::new_with_init("https://internal/broadcast", &init) {
+                                init.with_method(Method::Post)
+                                    .with_body(Some(JsValue::from_str(&ws_call_msg)));
+                                if let Ok(b_req) =
+                                    Request::new_with_init("https://internal/broadcast", &init)
+                                {
                                     let _ = stub.fetch_with_request(b_req).await;
                                 }
                             }
@@ -534,7 +616,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
 
         if let Ok(other_rows) = db
             .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id != ?2")
-            .bind(&[JsValue::from_str(&body.chat_id), JsValue::from_str(&ctx.user.id)])?
+            .bind(&[
+                JsValue::from_str(&body.chat_id),
+                JsValue::from_str(&ctx.user.id),
+            ])?
             .all()
             .await
         {
@@ -568,7 +653,8 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                                     "kind": "call_ended",
                                     "video": is_video
                                 });
-                                let _ = crate::push::send_push_to_user(env, uid, &cancel_payload).await;
+                                let _ =
+                                    crate::push::send_push_to_user(env, uid, &cancel_payload).await;
                             }
                         }
                         if is_missed && is_new_call_record {
@@ -586,7 +672,9 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
                             });
                             let _ = crate::push::send_push_to_user(env, uid, &payload).await;
                         } else if !is_busy && !is_declined && !is_ended && !is_missed {
-                            if let Err(msg) = check_contact_policy(&db, &ctx.user.id, uid, true).await {
+                            if let Err(msg) =
+                                check_contact_policy(&db, &ctx.user.id, uid, true).await
+                            {
                                 return json_err(403, &msg, origin);
                             }
                             let payload = serde_json::json!({
@@ -612,28 +700,26 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
         return json_ok(&serde_json::json!({ "ok": true }), origin);
     }
 
+    #[derive(Deserialize)]
+    struct SfuSessionReq {
+        chat_id: String,
+        #[serde(default)]
+        session_description: Option<Value>,
+    }
 
-#[derive(Deserialize)]
-struct SfuSessionReq {
-    chat_id: String,
-    #[serde(default)]
-    session_description: Option<Value>,
-}
+    #[derive(Deserialize)]
+    struct SfuTracksReq {
+        session_id: String,
+        #[serde(default)]
+        session_description: Option<Value>,
+        tracks: Value,
+    }
 
-#[derive(Deserialize)]
-struct SfuTracksReq {
-    session_id: String,
-    #[serde(default)]
-    session_description: Option<Value>,
-    tracks: Value,
-}
-
-#[derive(Deserialize)]
-struct SfuRenegotiateReq {
-    session_id: String,
-    session_description: Value,
-}
-
+    #[derive(Deserialize)]
+    struct SfuRenegotiateReq {
+        session_id: String,
+        session_description: Value,
+    }
 
     if method == Method::Post && path == "/api/calls/sfu/session" {
         if !check_rate_limit(&format!("sfu_sess:{}", ctx.user.id), 30, 60_000) {
@@ -644,19 +730,27 @@ struct SfuRenegotiateReq {
         };
         let is_member = db
             .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id = ?2")
-            .bind(&[JsValue::from_str(&body.chat_id), JsValue::from_str(&ctx.user.id)])?
+            .bind(&[
+                JsValue::from_str(&body.chat_id),
+                JsValue::from_str(&ctx.user.id),
+            ])?
             .first::<Value>(None)
             .await?
             .is_some();
         if !is_member {
             return json_err(403, "Ban khong thuoc phong goi nay", origin);
         }
-        let (Ok(app_id_sec), Ok(app_token_sec)) = (env.secret("CALLS_APP_ID"), env.secret("CALLS_APP_TOKEN")) else {
+        let (Ok(app_id_sec), Ok(app_token_sec)) =
+            (env.secret("CALLS_APP_ID"), env.secret("CALLS_APP_TOKEN"))
+        else {
             return json_err(503, "Chua cau hinh CALLS_APP_ID / CALLS_APP_TOKEN", origin);
         };
         let app_id = app_id_sec.to_string();
         let app_token = app_token_sec.to_string();
-        let url = format!("https://rtc.live.cloudflare.com/v1/apps/{}/sessions/new", app_id.trim());
+        let url = format!(
+            "https://rtc.live.cloudflare.com/v1/apps/{}/sessions/new",
+            app_id.trim()
+        );
         let payload_str = if let Some(desc) = body.session_description {
             serde_json::json!({ "sessionDescription": desc }).to_string()
         } else {
@@ -676,7 +770,8 @@ struct SfuRenegotiateReq {
         if !(200..300).contains(&st) {
             return json_err(502, &format!("Loi tao phien SFU ({}): {}", st, txt), origin);
         }
-        let parsed: Value = serde_json::from_str(&txt).unwrap_or_else(|_| serde_json::json!({ "raw": txt }));
+        let parsed: Value =
+            serde_json::from_str(&txt).unwrap_or_else(|_| serde_json::json!({ "raw": txt }));
         return json_ok(&parsed, origin);
     }
 
@@ -690,7 +785,9 @@ struct SfuRenegotiateReq {
         if body.session_id.trim().is_empty() {
             return json_err(400, "Thieu session_id SFU", origin);
         }
-        let (Ok(app_id_sec), Ok(app_token_sec)) = (env.secret("CALLS_APP_ID"), env.secret("CALLS_APP_TOKEN")) else {
+        let (Ok(app_id_sec), Ok(app_token_sec)) =
+            (env.secret("CALLS_APP_ID"), env.secret("CALLS_APP_TOKEN"))
+        else {
             return json_err(503, "Chua cau hinh CALLS_APP_ID / CALLS_APP_TOKEN", origin);
         };
         let url = format!(
@@ -711,7 +808,10 @@ struct SfuRenegotiateReq {
             .to_string()
         };
         let hdrs = Headers::new();
-        let _ = hdrs.set("Authorization", &format!("Bearer {}", app_token_sec.to_string().trim()));
+        let _ = hdrs.set(
+            "Authorization",
+            &format!("Bearer {}", app_token_sec.to_string().trim()),
+        );
         let _ = hdrs.set("Content-Type", "application/json");
         let mut init = RequestInit::new();
         init.with_method(Method::Post)
@@ -722,9 +822,14 @@ struct SfuRenegotiateReq {
         let st = cf_resp.status_code();
         let txt = cf_resp.text().await.unwrap_or_default();
         if !(200..300).contains(&st) {
-            return json_err(502, &format!("Loi dang ky tracks SFU ({}): {}", st, txt), origin);
+            return json_err(
+                502,
+                &format!("Loi dang ky tracks SFU ({}): {}", st, txt),
+                origin,
+            );
         }
-        let parsed: Value = serde_json::from_str(&txt).unwrap_or_else(|_| serde_json::json!({ "raw": txt }));
+        let parsed: Value =
+            serde_json::from_str(&txt).unwrap_or_else(|_| serde_json::json!({ "raw": txt }));
         return json_ok(&parsed, origin);
     }
 
@@ -735,7 +840,9 @@ struct SfuRenegotiateReq {
         if body.session_id.trim().is_empty() {
             return json_err(400, "Thieu session_id SFU", origin);
         }
-        let (Ok(app_id_sec), Ok(app_token_sec)) = (env.secret("CALLS_APP_ID"), env.secret("CALLS_APP_TOKEN")) else {
+        let (Ok(app_id_sec), Ok(app_token_sec)) =
+            (env.secret("CALLS_APP_ID"), env.secret("CALLS_APP_TOKEN"))
+        else {
             return json_err(503, "Chua cau hinh CALLS_APP_ID / CALLS_APP_TOKEN", origin);
         };
         let url = format!(
@@ -748,7 +855,10 @@ struct SfuRenegotiateReq {
         })
         .to_string();
         let hdrs = Headers::new();
-        let _ = hdrs.set("Authorization", &format!("Bearer {}", app_token_sec.to_string().trim()));
+        let _ = hdrs.set(
+            "Authorization",
+            &format!("Bearer {}", app_token_sec.to_string().trim()),
+        );
         let _ = hdrs.set("Content-Type", "application/json");
         let mut init = RequestInit::new();
         init.with_method(Method::Put)
@@ -759,9 +869,14 @@ struct SfuRenegotiateReq {
         let st = cf_resp.status_code();
         let txt = cf_resp.text().await.unwrap_or_default();
         if !(200..300).contains(&st) {
-            return json_err(502, &format!("Loi renegotiate SFU ({}): {}", st, txt), origin);
+            return json_err(
+                502,
+                &format!("Loi renegotiate SFU ({}): {}", st, txt),
+                origin,
+            );
         }
-        let parsed: Value = serde_json::from_str(&txt).unwrap_or_else(|_| serde_json::json!({ "raw": txt }));
+        let parsed: Value =
+            serde_json::from_str(&txt).unwrap_or_else(|_| serde_json::json!({ "raw": txt }));
         return json_ok(&parsed, origin);
     }
 

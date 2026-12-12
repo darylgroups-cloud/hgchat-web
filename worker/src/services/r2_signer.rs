@@ -75,7 +75,10 @@ pub fn build_r2_presigned_url_with_query(
     ));
 
     let mut query_pairs: Vec<(String, String)> = Vec::with_capacity(5 + extra_query.len());
-    query_pairs.push(("X-Amz-Algorithm".to_string(), "AWS4-HMAC-SHA256".to_string()));
+    query_pairs.push((
+        "X-Amz-Algorithm".to_string(),
+        "AWS4-HMAC-SHA256".to_string(),
+    ));
     query_pairs.push(("X-Amz-Credential".to_string(), encoded_cred));
     query_pairs.push(("X-Amz-Date".to_string(), amz_date.clone()));
     query_pairs.push(("X-Amz-Expires".to_string(), expires_secs.to_string()));

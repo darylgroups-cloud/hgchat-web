@@ -42,13 +42,19 @@ thread_local! {
     static JWKS_CACHE: std::cell::RefCell<Option<(i64, JwkSet)>> = const { std::cell::RefCell::new(None) };
 }
 
-pub async fn verify_firebase_token(token: &str, project_id: &str) -> std::result::Result<(String, String, String, String), String> {
+pub async fn verify_firebase_token(
+    token: &str,
+    project_id: &str,
+) -> std::result::Result<(String, String, String, String), String> {
     let parts: Vec<&str> = token.split('.').collect();
     if parts.len() != 3 {
         return Err("Token sai dinh dang JWT".into());
     }
-    let header_bytes = URL_SAFE_NO_PAD.decode(parts[0]).map_err(|_| "Loi decode header")?;
-    let header: JwtHeader = serde_json::from_slice(&header_bytes).map_err(|_| "Loi parse header")?;
+    let header_bytes = URL_SAFE_NO_PAD
+        .decode(parts[0])
+        .map_err(|_| "Loi decode header")?;
+    let header: JwtHeader =
+        serde_json::from_slice(&header_bytes).map_err(|_| "Loi parse header")?;
     if header.alg != "RS256" {
         return Err("Thuat toan JWT khong hop le".into());
     }
@@ -69,7 +75,10 @@ pub async fn verify_firebase_token(token: &str, project_id: &str) -> std::result
         None => {
             let jwks_url = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
             let req = Request::new(jwks_url, Method::Get).map_err(|e| e.to_string())?;
-            let mut resp = Fetch::Request(req).send().await.map_err(|e| e.to_string())?;
+            let mut resp = Fetch::Request(req)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
             let jwks: JwkSet = resp.json().await.map_err(|e| e.to_string())?;
             let found = jwks
                 .keys
@@ -81,19 +90,34 @@ pub async fn verify_firebase_token(token: &str, project_id: &str) -> std::result
             found
         }
     };
-    let n_bytes = URL_SAFE_NO_PAD.decode(&key.n).map_err(|_| "Loi decode modulus")?;
-    let e_bytes = URL_SAFE_NO_PAD.decode(&key.e).map_err(|_| "Loi decode exponent")?;
-    let pub_key = RsaPublicKey::new(BigUint::from_bytes_be(&n_bytes), BigUint::from_bytes_be(&e_bytes))
-        .map_err(|_| "Khoa RSA khong hop le")?;
+    let n_bytes = URL_SAFE_NO_PAD
+        .decode(&key.n)
+        .map_err(|_| "Loi decode modulus")?;
+    let e_bytes = URL_SAFE_NO_PAD
+        .decode(&key.e)
+        .map_err(|_| "Loi decode exponent")?;
+    let pub_key = RsaPublicKey::new(
+        BigUint::from_bytes_be(&n_bytes),
+        BigUint::from_bytes_be(&e_bytes),
+    )
+    .map_err(|_| "Khoa RSA khong hop le")?;
 
     let signed_data = format!("{}.{}", parts[0], parts[1]);
-    let sig_bytes = URL_SAFE_NO_PAD.decode(parts[2]).map_err(|_| "Loi decode chu ky")?;
-    let signature = rsa::pkcs1v15::Signature::try_from(sig_bytes.as_slice()).map_err(|_| "Chu ky RSA loi")?;
+    let sig_bytes = URL_SAFE_NO_PAD
+        .decode(parts[2])
+        .map_err(|_| "Loi decode chu ky")?;
+    let signature =
+        rsa::pkcs1v15::Signature::try_from(sig_bytes.as_slice()).map_err(|_| "Chu ky RSA loi")?;
     let verifying_key = VerifyingKey::<Sha256>::new(pub_key);
-    verifying_key.verify(signed_data.as_bytes(), &signature).map_err(|_| "Xac thuc chu ky RS256 that bai")?;
+    verifying_key
+        .verify(signed_data.as_bytes(), &signature)
+        .map_err(|_| "Xac thuc chu ky RS256 that bai")?;
 
-    let claims_bytes = URL_SAFE_NO_PAD.decode(parts[1]).map_err(|_| "Loi decode payload")?;
-    let claims: JwtClaims = serde_json::from_slice(&claims_bytes).map_err(|_| "Loi parse claims")?;
+    let claims_bytes = URL_SAFE_NO_PAD
+        .decode(parts[1])
+        .map_err(|_| "Loi decode payload")?;
+    let claims: JwtClaims =
+        serde_json::from_slice(&claims_bytes).map_err(|_| "Loi parse claims")?;
     let expected_iss = format!("https://securetoken.google.com/{}", project_id);
     if claims.aud != project_id || claims.iss != expected_iss {
         return Err("Token khong khop Project ID".into());
@@ -110,9 +134,19 @@ pub async fn verify_firebase_token(token: &str, project_id: &str) -> std::result
 }
 
 pub async fn authenticate(req: &Request, env: &Env) -> std::result::Result<AuthContext, String> {
-    let auth_header = req.headers().get("Authorization").ok().flatten().unwrap_or_default();
-    let token = auth_header.strip_prefix("Bearer ").ok_or("Thieu Authorization Bearer token")?;
-    let project_id = env.var("FIREBASE_PROJECT_ID").map(|v| v.to_string()).map_err(|_| "Thieu FIREBASE_PROJECT_ID")?;
+    let auth_header = req
+        .headers()
+        .get("Authorization")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let token = auth_header
+        .strip_prefix("Bearer ")
+        .ok_or("Thieu Authorization Bearer token")?;
+    let project_id = env
+        .var("FIREBASE_PROJECT_ID")
+        .map(|v| v.to_string())
+        .map_err(|_| "Thieu FIREBASE_PROJECT_ID")?;
     let (uid, email, name, picture) = verify_firebase_token(token, &project_id).await?;
 
     let db = env.d1("DB").map_err(|e| e.to_string())?;
@@ -143,7 +177,15 @@ pub async fn authenticate(req: &Request, env: &Env) -> std::result::Result<AuthC
                 .take(12)
                 .collect::<String>()
                 .to_lowercase();
-            let username = format!("@{}_{}", if base_name.is_empty() { "rg" } else { &base_name }, short_id);
+            let username = format!(
+                "@{}_{}",
+                if base_name.is_empty() {
+                    "rg"
+                } else {
+                    &base_name
+                },
+                short_id
+            );
             db.prepare("INSERT INTO users (id, email, username, display_name, avatar_url, last_seen, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)")
                 .bind(&[
                     JsValue::from_str(&uid),
@@ -182,11 +224,36 @@ pub async fn authenticate(req: &Request, env: &Env) -> std::result::Result<AuthC
         }
     };
 
-    let device_id = req.headers().get("X-Device-Id").ok().flatten().unwrap_or_else(|| "web-default".into());
-    let device_name = req.headers().get("X-Device-Name").ok().flatten().unwrap_or_else(|| "Trình duyệt Web".into());
-    let cf_ip = req.headers().get("CF-Connecting-IP").ok().flatten().unwrap_or_default();
-    let cf_city = req.headers().get("CF-IPCity").ok().flatten().unwrap_or_default();
-    let cf_country = req.headers().get("CF-IPCountry").ok().flatten().unwrap_or_default();
+    let device_id = req
+        .headers()
+        .get("X-Device-Id")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "web-default".into());
+    let device_name = req
+        .headers()
+        .get("X-Device-Name")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "Trình duyệt Web".into());
+    let cf_ip = req
+        .headers()
+        .get("CF-Connecting-IP")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let cf_city = req
+        .headers()
+        .get("CF-IPCity")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let cf_country = req
+        .headers()
+        .get("CF-IPCountry")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     let loc_parts: Vec<String> = [cf_city, cf_country]
         .into_iter()
         .map(|s| s.trim().to_string())
@@ -263,7 +330,9 @@ pub async fn authenticate(req: &Request, env: &Env) -> std::result::Result<AuthC
 
     if req_path == "/api/session/logout" {
         let _ = db
-            .prepare("UPDATE users SET active_device_id = '' WHERE id = ?1 AND active_device_id = ?2")
+            .prepare(
+                "UPDATE users SET active_device_id = '' WHERE id = ?1 AND active_device_id = ?2",
+            )
             .bind(&[JsValue::from_str(&user.id), JsValue::from_str(&device_id)])
             .map_err(|e| e.to_string())?
             .run()
@@ -274,7 +343,12 @@ pub async fn authenticate(req: &Request, env: &Env) -> std::result::Result<AuthC
             .map_err(|e| e.to_string())?
             .run()
             .await;
-        let fcm_tok = req.headers().get("X-Fcm-Token").ok().flatten().unwrap_or_default();
+        let fcm_tok = req
+            .headers()
+            .get("X-Fcm-Token")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         if !fcm_tok.is_empty() {
             let ep = format!("fcm://{}", fcm_tok);
             let _ = db
@@ -287,10 +361,7 @@ pub async fn authenticate(req: &Request, env: &Env) -> std::result::Result<AuthC
     } else {
         let _ = db
             .prepare("UPDATE users SET last_seen = ?1 WHERE id = ?2")
-            .bind(&[
-                JsValue::from_f64(now as f64),
-                JsValue::from_str(&user.id),
-            ])
+            .bind(&[JsValue::from_f64(now as f64), JsValue::from_str(&user.id)])
             .map_err(|e| e.to_string())?
             .run()
             .await;

@@ -1,17 +1,28 @@
 #![allow(unused_imports, dead_code)]
-use crate::middleware::security::{check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, verify_totp_code, validate_message_security, validate_upload_security};
+use super::api::*;
+use crate::middleware::security::{
+    check_rate_limit, generate_totp_secret, json_err, json_ok, now_ms, validate_message_security,
+    validate_upload_security, verify_totp_code,
+};
 use crate::models::{
     AcceptContactBody, AuthContext, ChatMemberInfo, ChatRow, ContactRow, MessageRow,
     PushSubscribeBody, RingCallBody, SaveContactBody, UserRow, UserSettingsRow,
 };
-use crate::services::r2_signer::{build_r2_presigned_url, presign_r2_multipart_abort, presign_r2_multipart_complete, presign_r2_multipart_init, presign_r2_multipart_part};
+use crate::services::r2_signer::{
+    build_r2_presigned_url, presign_r2_multipart_abort, presign_r2_multipart_complete,
+    presign_r2_multipart_init, presign_r2_multipart_part,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use wasm_bindgen::JsValue;
 use worker::*;
-use super::api::*;
 
-pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origin: &str) -> Result<Response> {
+pub(super) async fn handle(
+    mut req: Request,
+    env: &Env,
+    ctx: &AuthContext,
+    origin: &str,
+) -> Result<Response> {
     let path = req.path();
     let method = req.method();
     let db = env.d1("DB")?;
@@ -29,10 +40,17 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
         }
         let role_opt = db
             .prepare("SELECT role FROM chat_members WHERE chat_id = ?1 AND user_id = ?2")
-            .bind(&[JsValue::from_str(&body.chat_id), JsValue::from_str(&ctx.user.id)])?
+            .bind(&[
+                JsValue::from_str(&body.chat_id),
+                JsValue::from_str(&ctx.user.id),
+            ])?
             .first::<Value>(None)
             .await?
-            .and_then(|v| v.get("role").and_then(|r| r.as_str()).map(|s| s.to_string()));
+            .and_then(|v| {
+                v.get("role")
+                    .and_then(|r| r.as_str())
+                    .map(|s| s.to_string())
+            });
         let Some(role) = role_opt else {
             return json_err(403, "Ban khong co quyen gui file vao phong nay", origin);
         };
@@ -48,7 +66,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
 
         let is_enc = body.file_name.trim().to_ascii_lowercase().ends_with(".enc");
         let safe_name = sanitize_file_name(&body.file_name);
-        let stored_name = if is_enc { "encrypted.enc".to_string() } else { body.file_name.clone() };
+        let stored_name = if is_enc {
+            "encrypted.enc".to_string()
+        } else {
+            body.file_name.clone()
+        };
         let mime_clean = if is_enc || body.mime_type.trim().is_empty() {
             "application/octet-stream"
         } else {
@@ -119,7 +141,9 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             return json_err(400, "So luong phan doan moi lo phai tu 1 den 10", origin);
         }
         let owner_opt = db
-            .prepare("SELECT chat_id, uploader_id, is_attached FROM media_files WHERE media_key = ?1")
+            .prepare(
+                "SELECT chat_id, uploader_id, is_attached FROM media_files WHERE media_key = ?1",
+            )
             .bind(&[JsValue::from_str(&body.media_key)])?
             .first::<MultipartOwnerRow>(None)
             .await?;
@@ -159,7 +183,9 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             return json_err(400, "Thieu danh sach phan doan ETag", origin);
         }
         let owner_opt = db
-            .prepare("SELECT chat_id, uploader_id, is_attached FROM media_files WHERE media_key = ?1")
+            .prepare(
+                "SELECT chat_id, uploader_id, is_attached FROM media_files WHERE media_key = ?1",
+            )
             .bind(&[JsValue::from_str(&body.media_key)])?
             .first::<MultipartOwnerRow>(None)
             .await?;
@@ -185,15 +211,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
         }
         xml_parts.push_str("</CompleteMultipartUpload>");
 
-        let complete_url = match presign_r2_multipart_complete(
-            env,
-            &body.media_key,
-            body.upload_id.trim(),
-            600,
-        ) {
-            Ok(u) => u,
-            Err(e) => return json_err(500, &e, origin),
-        };
+        let complete_url =
+            match presign_r2_multipart_complete(env, &body.media_key, body.upload_id.trim(), 600) {
+                Ok(u) => u,
+                Err(e) => return json_err(500, &e, origin),
+            };
 
         let hdrs = Headers::new();
         let _ = hdrs.set("Content-Type", "application/xml");
@@ -242,7 +264,9 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
             return json_err(400, "Du lieu huy multipart khong hop le", origin);
         };
         let owner_opt = db
-            .prepare("SELECT chat_id, uploader_id, is_attached FROM media_files WHERE media_key = ?1")
+            .prepare(
+                "SELECT chat_id, uploader_id, is_attached FROM media_files WHERE media_key = ?1",
+            )
             .bind(&[JsValue::from_str(&body.media_key)])?
             .first::<MultipartOwnerRow>(None)
             .await?;
@@ -279,10 +303,17 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
         }
         let role_opt = db
             .prepare("SELECT role FROM chat_members WHERE chat_id = ?1 AND user_id = ?2")
-            .bind(&[JsValue::from_str(&body.chat_id), JsValue::from_str(&ctx.user.id)])?
+            .bind(&[
+                JsValue::from_str(&body.chat_id),
+                JsValue::from_str(&ctx.user.id),
+            ])?
             .first::<Value>(None)
             .await?
-            .and_then(|v| v.get("role").and_then(|r| r.as_str()).map(|s| s.to_string()));
+            .and_then(|v| {
+                v.get("role")
+                    .and_then(|r| r.as_str())
+                    .map(|s| s.to_string())
+            });
         let Some(role) = role_opt else {
             return json_err(403, "Ban khong co quyen gui file vao phong nay", origin);
         };
@@ -298,7 +329,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
 
         let is_enc = body.file_name.trim().to_ascii_lowercase().ends_with(".enc");
         let safe_name = sanitize_file_name(&body.file_name);
-        let stored_name = if is_enc { "encrypted.enc".to_string() } else { body.file_name.clone() };
+        let stored_name = if is_enc {
+            "encrypted.enc".to_string()
+        } else {
+            body.file_name.clone()
+        };
         let stored_mime = if is_enc || body.mime_type.trim().is_empty() {
             "application/octet-stream".to_string()
         } else {
@@ -361,7 +396,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, ctx: &AuthContext, origi
         }
         let is_member = db
             .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id = ?2")
-            .bind(&[JsValue::from_str(&m.chat_id), JsValue::from_str(&ctx.user.id)])?
+            .bind(&[
+                JsValue::from_str(&m.chat_id),
+                JsValue::from_str(&ctx.user.id),
+            ])?
             .first::<Value>(None)
             .await?
             .is_some();
