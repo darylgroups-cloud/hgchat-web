@@ -173,6 +173,7 @@ pub(super) async fn handle(
             "type": "e2ee_key_request",
             "chat_id": c.id,
             "sender_id": ctx.user.id,
+            "sender_device_id": ctx.raw_device_id,
             "ts": now
         })
         .to_string();
@@ -308,6 +309,7 @@ pub(super) async fn handle(
                     "type": "e2ee_key_request",
                     "chat_id": chat_id,
                     "sender_id": ctx.user.id,
+                    "sender_device_id": ctx.raw_device_id,
                     "ts": now
                 })
                 .to_string();
@@ -420,6 +422,7 @@ pub(super) async fn handle(
                 );
             }
 
+            let mut delivered_users: std::collections::HashSet<String> = std::collections::HashSet::new();
             for env_item in &body.envelopes {
                 let target_uid = env_item.user_id.trim();
                 let wrapped = env_item.encrypted_room_key.trim();
@@ -466,6 +469,9 @@ pub(super) async fn handle(
                     ])?
                     .run()
                     .await?;
+                if target_uid != ctx.user.id || target_dev != ctx.raw_device_id {
+                    delivered_users.insert(target_uid.to_string());
+                }
             }
             let canonical_my_key = db
                 .prepare("SELECT chat_id, user_id, device_id, key_version, encrypted_room_key, sender_id, sender_device_id, updated_at FROM e2ee_room_keys WHERE chat_id = ?1 AND user_id = ?2 AND device_id = ?3 AND key_version = ?4 LIMIT 1")
@@ -500,6 +506,19 @@ pub(super) async fn handle(
                             crate::notify_user_inbox(env, uid, &rot_msg).await;
                         }
                     }
+                }
+            } else if !delivered_users.is_empty() {
+                let upd_msg = serde_json::json!({
+                    "type": "e2ee_key_updated",
+                    "chat_id": chat_id,
+                    "sender_id": ctx.user.id,
+                    "sender_device_id": ctx.raw_device_id,
+                    "key_version": final_ver,
+                    "ts": now
+                })
+                .to_string();
+                for uid in delivered_users {
+                    crate::notify_user_inbox(env, &uid, &upd_msg).await;
                 }
             }
             return json_ok(

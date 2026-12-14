@@ -345,8 +345,30 @@ export function useChatRealtime(params: UseChatRealtimeParams) {
                 .catch(() => {});
               return;
             }
-            if (pkt.type === "e2ee_key_request" && pkt.chat_id && pkt.sender_id !== me.id) {
-              getOrCreateRoomKey(pkt.chat_id).catch(() => {});
+            if (pkt.type === "e2ee_key_request" && pkt.chat_id) {
+              const myDev = getDeviceId();
+              const isOtherDev = pkt.sender_device_id
+                ? String(pkt.sender_device_id) !== myDev
+                : pkt.sender_id !== me.id;
+              if (isOtherDev) {
+                forceResyncRoomKey(pkt.chat_id).catch(() => {});
+              }
+              return;
+            }
+            if (pkt.type === "e2ee_key_updated" && pkt.chat_id) {
+              const myDev = getDeviceId();
+              const isOtherDev = pkt.sender_device_id
+                ? String(pkt.sender_device_id) !== myDev
+                : pkt.sender_id !== me.id;
+              if (isOtherDev) {
+                getOrCreateRoomKey(pkt.chat_id)
+                  .then(() => {
+                    if (pkt.chat_id === activeChatIdRef.current) {
+                      setRoomE2eeStatus(getRoomE2eeStatus(pkt.chat_id));
+                    }
+                  })
+                  .catch(() => {});
+              }
               return;
             }
             if (pkt.type !== "inbox_event") return;
@@ -592,16 +614,26 @@ export function useChatRealtime(params: UseChatRealtimeParams) {
               setPeerTypingName(pkt.display_name || "Đang nhập...");
               if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
               typingTimerRef.current = window.setTimeout(() => setPeerTypingName(""), 2500);
-            } else if (pkt.type === "e2ee_key_request" && pkt.sender_id !== me?.id) {
+            } else if (
+              pkt.type === "e2ee_key_request" &&
+              (pkt.sender_device_id ? String(pkt.sender_device_id) !== getDeviceId() : pkt.sender_id !== me?.id)
+            ) {
               forceResyncRoomKey(activeChatId)
                 .then((ok) => {
                   if (ok) {
                     setRoomE2eeStatus(getRoomE2eeStatus(activeChatId));
-                    sock.send(HgOpcode.MSG_BIN, { type: "e2ee_key_updated", chat_id: activeChatId });
+                    sock.send(HgOpcode.MSG_BIN, {
+                      type: "e2ee_key_updated",
+                      chat_id: activeChatId,
+                      sender_device_id: getDeviceId(),
+                    });
                   }
                 })
                 .catch(() => {});
-            } else if (pkt.type === "e2ee_key_updated" && pkt.sender_id !== me?.id) {
+            } else if (
+              pkt.type === "e2ee_key_updated" &&
+              (pkt.sender_device_id ? String(pkt.sender_device_id) !== getDeviceId() : pkt.sender_id !== me?.id)
+            ) {
               loadChatDetail(activeChatId).catch(() => {});
             } else if (pkt.type === "e2ee_key_rotation" && pkt.chat_id) {
               const rotChatId = String(pkt.chat_id);

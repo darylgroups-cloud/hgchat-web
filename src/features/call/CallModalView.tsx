@@ -251,7 +251,7 @@ export const CallModalView: React.FC<CallModalViewProps> = ({
               />
               {groupSfuMode ? (
                 sfuParticipants.length === 0 ? (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3.5 text-zinc-400 hg-chat-canvas">
+                  <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3.5 text-zinc-400 hg-chat-canvas">
                     <div className="relative flex items-center justify-center">
                       <span className="absolute w-28 h-28 rounded-full bg-indigo-500/10 animate-ping" />
                       <div className="relative w-20 h-20 rounded-full bg-indigo-500/15 border border-indigo-400/35 flex items-center justify-center text-indigo-300 shadow-[0_0_36px_rgba(99,102,241,0.25)]">
@@ -292,7 +292,7 @@ export const CallModalView: React.FC<CallModalViewProps> = ({
                     } opacity-100`}
                   />
                   {!hasRemoteStream && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3.5 text-zinc-400 hg-chat-canvas">
+                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3.5 text-zinc-400 hg-chat-canvas">
                       <div className="relative flex items-center justify-center">
                         <span className="absolute w-28 h-28 rounded-full bg-indigo-500/10 animate-ping" />
                         <div className="relative w-20 h-20 rounded-full bg-indigo-500/15 border border-indigo-400/35 flex items-center justify-center text-indigo-300 shadow-[0_0_36px_rgba(99,102,241,0.25)]">
