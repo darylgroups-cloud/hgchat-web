@@ -1,75 +1,94 @@
 @import "tailwindcss";
 
+/* ==========================================================================
+   DEFAULT PLAIN DARK ("Tối trơn") VARIABLES
+   ========================================================================== */
 :root {
-  --hg-bg: #090a0f;
-  --hg-sidebar: rgba(13, 15, 22, 0.94);
-  --hg-surface: #121520;
-  --hg-surface-elevated: #181c2a;
-  --hg-surface-hover: rgba(255, 255, 255, 0.055);
-  --hg-surface-active: rgba(99, 102, 241, 0.14);
-  --hg-glass: rgba(16, 19, 29, 0.78);
-  --hg-input: rgba(11, 13, 20, 0.88);
-  --hg-border: rgba(255, 255, 255, 0.075);
-  --hg-border-strong: rgba(255, 255, 255, 0.13);
-  --hg-text: #f4f4f6;
-  --hg-text-secondary: #d4d4d8;
-  --hg-text-muted: #8e92a4;
-  --hg-peer-bubble: #151824;
-  --hg-shadow-modal: 0 28px 80px -16px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(255, 255, 255, 0.08);
-  --hg-shadow-capsule: 0 12px 36px -8px rgba(0, 0, 0, 0.65), inset 0 1px 0 0 rgba(255, 255, 255, 0.07);
+  --hg-bg: #090b10;
+  --hg-sidebar: #10131a;
+  --hg-surface: #12151d;
+  --hg-surface-elevated: #191d27;
+  --hg-surface-hover: #222734;
+  --hg-surface-active: rgba(59, 130, 246, 0.14);
+  --hg-glass: rgba(16, 19, 26, 0.9);
+  --hg-input: #141820;
+  --hg-border: rgba(255, 255, 255, 0.08);
+  --hg-border-strong: rgba(255, 255, 255, 0.14);
+
+  --hg-text: #f4f6fa;
+  --hg-text-secondary: #d0d6e2;
+  --hg-text-muted: #8a93a6;
+
+  --hg-accent: #2f7cf6;
+  --hg-accent-hover: #3b82f6;
+  --hg-accent-text: #7cb3ff;
+  --hg-accent-soft: rgba(59, 130, 246, 0.14);
+  --hg-accent-border: rgba(59, 130, 246, 0.38);
+  --hg-on-accent: #ffffff;
+
+  --hg-peer-bubble: #181c25;
+  --hg-shadow-modal: 0 28px 80px -16px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --hg-shadow-capsule: 0 12px 32px -8px rgba(0, 0, 0, 0.65);
 }
 
+/* ==========================================================================
+   LIGHT MODE ("Sáng") VARIABLES
+   ========================================================================== */
 html[data-theme="light"] {
-  --hg-bg: #f3f5f9;
-  --hg-sidebar: rgba(255, 255, 255, 0.94);
+  --hg-bg: #f3f5f8;
+  --hg-sidebar: #ffffff;
   --hg-surface: #ffffff;
-  --hg-surface-elevated: #f8fafc;
-  --hg-surface-hover: rgba(15, 23, 42, 0.045);
+  --hg-surface-elevated: #f6f8fb;
+  --hg-surface-hover: #edf1f6;
   --hg-surface-active: rgba(37, 99, 235, 0.1);
-  --hg-glass: rgba(255, 255, 255, 0.86);
-  --hg-input: #f8fafc;
+  --hg-glass: rgba(255, 255, 255, 0.92);
+  --hg-input: #f8f9fc;
   --hg-border: rgba(15, 23, 42, 0.09);
   --hg-border-strong: rgba(15, 23, 42, 0.16);
   --hg-text: #0f172a;
   --hg-text-secondary: #334155;
   --hg-text-muted: #64748b;
+
+  --hg-accent: #2563eb;
+  --hg-accent-hover: #1d4ed8;
+  --hg-accent-text: #2563eb;
+  --hg-accent-soft: rgba(37, 99, 235, 0.1);
+  --hg-accent-border: rgba(37, 99, 235, 0.35);
+  --hg-on-accent: #ffffff;
+
   --hg-peer-bubble: #ffffff;
-  --hg-shadow-modal: 0 24px 64px -16px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.08);
-  --hg-shadow-capsule: 0 10px 30px -8px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --hg-shadow-modal: 0 24px 64px -16px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --hg-shadow-capsule: 0 8px 24px -8px rgba(15, 23, 42, 0.1), 0 0 0 1px rgba(15, 23, 42, 0.08);
 }
 
-/* Bề mặt vật liệu chuẩn */
+/* ==========================================================================
+   BASE SURFACES (Dark & Light)
+   ========================================================================== */
 .hg-app-shell {
   background-color: var(--hg-bg);
   color: var(--hg-text);
 }
 
 .hg-chat-canvas {
+  position: relative;
   background-color: var(--hg-bg);
-  background-image:
-    radial-gradient(ellipse 75% 45% at 50% -8%, rgba(79, 70, 229, 0.09), transparent 70%),
-    radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 100% 100%, 24px 24px;
+  background-image: radial-gradient(ellipse 65% 40% at 50% -12%, rgba(59, 130, 246, 0.07), transparent 70%);
 }
 
 html[data-theme="light"] .hg-chat-canvas {
-  background-image:
-    radial-gradient(ellipse 75% 45% at 50% -8%, rgba(59, 130, 246, 0.07), transparent 70%),
-    radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
-  background-size: 100% 100%, 24px 24px;
+  background-image: radial-gradient(ellipse 65% 40% at 50% -12%, rgba(37, 99, 235, 0.06), transparent 70%);
 }
 
 .hg-sidebar {
   background-color: var(--hg-sidebar);
   border-color: var(--hg-border);
-  backdrop-filter: blur(24px);
 }
 
 .hg-glass-bar {
   background-color: var(--hg-glass);
   border-color: var(--hg-border);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
 }
 
 .hg-modal-surface {
@@ -88,6 +107,15 @@ html[data-theme="light"] .hg-chat-canvas {
   border-top: 1px solid var(--hg-border);
 }
 
+.hg-carbon-header {
+  border-bottom: 1px solid var(--hg-border);
+}
+
+.hg-carbon-medallion {
+  background-color: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--hg-border-strong);
+}
+
 .hg-input {
   background-color: var(--hg-input);
   border: 1px solid var(--hg-border);
@@ -101,24 +129,46 @@ html[data-theme="light"] .hg-chat-canvas {
 
 .hg-input:focus {
   outline: none;
-  border-color: rgba(99, 102, 241, 0.55);
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+  border-color: var(--hg-accent-border);
+  box-shadow: 0 0 0 3px var(--hg-accent-soft);
+}
+
+.hg-input option {
+  background-color: #12151e;
+  color: #f4f6fa;
+}
+
+html[data-theme="light"] .hg-input option {
+  background-color: #ffffff;
+  color: #0f172a;
 }
 
 .hg-segmented {
-  background-color: var(--hg-input);
+  background-color: #0b0d12;
   border: 1px solid var(--hg-border);
 }
 
+html[data-theme="light"] .hg-segmented {
+  background-color: #eef1f6;
+}
+
 .hg-tab-active {
-  background-color: var(--hg-surface-elevated);
-  color: var(--hg-text);
-  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.35), inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+  background-color: #222734;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.45), inset 0 1px 0 0 rgba(255, 255, 255, 0.07);
 }
 
 html[data-theme="light"] .hg-tab-active {
   background-color: #ffffff;
-  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 6px -2px rgba(15, 23, 42, 0.08);
+}
+
+.hg-chat-item {
+  border: 1px solid transparent;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .hg-chat-item:hover {
@@ -127,81 +177,114 @@ html[data-theme="light"] .hg-tab-active {
 
 .hg-chat-item-active {
   background-color: var(--hg-surface-active);
-  border-color: rgba(99, 102, 241, 0.28) !important;
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--hg-accent-border) !important;
 }
 
 .hg-btn-primary {
-  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
   color: #ffffff !important;
-  box-shadow: 0 6px 20px -6px rgba(79, 70, 229, 0.55), inset 0 1px 0 0 rgba(255, 255, 255, 0.22);
-  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), filter 160ms ease, box-shadow 160ms ease;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 14px -4px rgba(37, 99, 235, 0.55), inset 0 1px 0 0 rgba(255, 255, 255, 0.18);
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
 }
 
 .hg-btn-primary:hover {
   filter: brightness(1.08);
-  box-shadow: 0 8px 24px -6px rgba(79, 70, 229, 0.7), inset 0 1px 0 0 rgba(255, 255, 255, 0.28);
+  box-shadow: 0 6px 18px -4px rgba(37, 99, 235, 0.68), inset 0 1px 0 0 rgba(255, 255, 255, 0.22);
 }
 
 .hg-btn-primary:active {
-  transform: scale(0.96);
+  transform: scale(0.965);
 }
 
 .hg-btn-secondary {
-  background-color: var(--hg-surface-hover);
+  background-color: var(--hg-surface-elevated);
   border: 1px solid var(--hg-border);
   color: var(--hg-text-secondary);
-  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
 }
 
 .hg-btn-secondary:hover {
+  background-color: var(--hg-surface-hover);
   border-color: var(--hg-border-strong);
   color: var(--hg-text);
 }
 
 .hg-btn-secondary:active {
-  transform: scale(0.96);
+  transform: scale(0.965);
+}
+
+.hg-btn-secondary option {
+  background-color: #12151e;
+  color: #f4f6fa;
+}
+
+.hg-chip-active {
+  background-color: var(--hg-accent-soft);
+  border: 1px solid var(--hg-accent-border);
+  color: var(--hg-accent-text);
+}
+
+.hg-toggle-on {
+  background-color: var(--hg-accent);
+  border: 1px solid transparent;
+}
+
+.hg-toggle-off {
+  background-color: #252a36;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.hg-toggle-thumb {
+  background-color: #ffffff;
+}
+
+html[data-theme="light"] .hg-toggle-off {
+  background-color: #cbd5e1;
+  border: 1px solid rgba(15, 23, 42, 0.1);
 }
 
 .hg-press {
-  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), background-color 160ms ease, border-color 160ms ease, opacity 160ms ease;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, border-color 160ms ease, opacity 160ms ease;
 }
 
 .hg-press:active {
-  transform: scale(0.96);
+  transform: scale(0.965);
 }
 
-/* Bong bóng tin nhắn */
 .hg-msg-mine {
-  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
   color: #ffffff !important;
-  box-shadow: 0 8px 22px -8px rgba(59, 130, 246, 0.5), inset 0 1px 0 0 rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(96, 165, 250, 0.24);
+  box-shadow: 0 6px 18px -6px rgba(37, 99, 235, 0.45);
 }
 
 .hg-msg-peer {
   background-color: var(--hg-peer-bubble);
   border: 1px solid var(--hg-border);
   color: var(--hg-text);
-  box-shadow: 0 4px 16px -6px rgba(0, 0, 0, 0.35), inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
+  box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.4);
 }
 
 html[data-theme="light"] .hg-msg-peer {
-  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 8px -4px rgba(15, 23, 42, 0.08);
 }
 
-/* Thanh nhập liệu dạng Floating Capsule */
 .hg-composer-capsule {
-  background-color: var(--hg-glass);
-  border: 1px solid var(--hg-border-strong);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  background-color: #141820;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: var(--hg-shadow-capsule);
-  transition: border-color 180ms ease, box-shadow 180ms ease;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+html[data-theme="light"] .hg-composer-capsule {
+  background-color: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.12);
 }
 
 .hg-composer-capsule:focus-within {
-  border-color: rgba(99, 102, 241, 0.55);
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14), var(--hg-shadow-capsule);
+  border-color: var(--hg-accent-border);
+  box-shadow: 0 0 0 3px var(--hg-accent-soft), var(--hg-shadow-capsule);
 }
 
 .hg-text-main {
@@ -216,21 +299,491 @@ html[data-theme="light"] .hg-msg-peer {
   color: var(--hg-text-muted);
 }
 
+.hg-accent-text {
+  color: var(--hg-accent-text);
+}
+
+.hg-accent-badge {
+  background-color: var(--hg-accent);
+  color: var(--hg-on-accent);
+}
+
+.hg-avatar-surface {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f4f6fa;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+html[data-theme="light"] .hg-avatar-surface {
+  background: linear-gradient(145deg, #eff6ff, #dbeafe);
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  color: #1d4ed8;
+  box-shadow: none;
+}
+
 .hg-brand-gradient {
-  background: linear-gradient(110deg, #ffffff 10%, #93c5fd 55%, #a5b4fc 95%);
+  background: linear-gradient(110deg, #ffffff 15%, #e2e8f0 55%, #94a3b8 95%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 html[data-theme="light"] .hg-brand-gradient {
-  background: linear-gradient(110deg, #0f172a 10%, #2563eb 60%, #4f46e5 95%);
+  background: linear-gradient(110deg, #0f172a 15%, #1e40af 60%, #2563eb 95%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-/* Giữ tương thích cho AuthScreen / CallModal / Lightbox */
+/* ==========================================================================
+   DIRECTION 3: VISION-OS WHITE-SMOKE TRANSLUCENT GLASS + 4-CARBON ACCENTS
+   - carbon2.jpg: Liquid White-Smoke Crystal spatial environment backdrop
+   - carbon4.jpg: Fine Brushed Dark Titanium whisper beneath large glass shells
+   - carbon3.jpg: 3D Woven Carbon Fiber inlay on recessed tracks, header trim & logo pedestal
+   - carbon1.jpg: Veiled Forged Carbon shimmer inside Primary CTA & Active Glass Pills
+   - All content cards, headers, inputs & bubbles use pure White-Smoke Frosted Glass
+   ========================================================================== */
+html[data-theme="carbon"] {
+  --hg-bg: #07090d;
+  --hg-sidebar: rgba(16, 20, 28, 0.52);
+  --hg-surface: rgba(18, 22, 30, 0.62);
+  --hg-surface-elevated: rgba(255, 255, 255, 0.075);
+  --hg-surface-hover: rgba(255, 255, 255, 0.095);
+  --hg-surface-active: rgba(255, 255, 255, 0.14);
+  --hg-glass: rgba(255, 255, 255, 0.085);
+  --hg-input: rgba(8, 10, 15, 0.46);
+  --hg-border: rgba(255, 255, 255, 0.15);
+  --hg-border-strong: rgba(255, 255, 255, 0.26);
+
+  --hg-text: #f8fafc;
+  --hg-text-secondary: #dce3ee;
+  --hg-text-muted: #9ba5b7;
+
+  /* Monochrome White-Smoke / Platinum Accent */
+  --hg-accent: #f1f5f9;
+  --hg-accent-hover: #ffffff;
+  --hg-accent-text: #e8eef7;
+  --hg-accent-soft: rgba(255, 255, 255, 0.13);
+  --hg-accent-border: rgba(255, 255, 255, 0.36);
+  --hg-on-accent: #090b10;
+
+  --hg-peer-bubble: rgba(18, 22, 31, 0.58);
+  --hg-shadow-modal:
+    0 36px 90px -18px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(255, 255, 255, 0.2),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.42);
+  --hg-shadow-capsule:
+    0 20px 46px -10px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.08);
+}
+
+/* [CARBON #2] Liquid White-Smoke Crystal Environment Backdrop */
+html[data-theme="carbon"] .hg-app-shell {
+  background-color: #06080c;
+  background-image:
+    radial-gradient(ellipse 80% 55% at 50% -10%, rgba(255, 255, 255, 0.12), transparent 68%),
+    linear-gradient(180deg, rgba(6, 8, 13, 0.42) 0%, rgba(5, 7, 11, 0.68) 100%),
+    url("/carbon2.jpg");
+  background-size: 100% 100%, 100% 100%, cover;
+  background-position: center, center, center;
+  background-repeat: no-repeat, no-repeat, no-repeat;
+}
+
+/* Spatial Floating Bento Islands on Desktop (Linear / Arc / visionOS layout) */
+@media (min-width: 768px) {
+  html[data-theme="carbon"] .hg-app-shell {
+    padding: 10px;
+    gap: 10px;
+  }
+
+  html[data-theme="carbon"] .hg-app-shell > .hg-sidebar {
+    border-radius: 24px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    overflow: hidden;
+  }
+
+  html[data-theme="carbon"] .hg-app-shell > .hg-chat-canvas {
+    border-radius: 24px;
+    border: 1px solid rgba(255, 255, 255, 0.17);
+    overflow: hidden;
+  }
+}
+
+/* Standalone Chat Canvas (e.g. Login / Mobile) uses Liquid White-Smoke Crystal (#2) */
+html[data-theme="carbon"] .hg-chat-canvas {
+  background-color: #07090e;
+  background-image:
+    radial-gradient(ellipse 75% 45% at 50% -10%, rgba(255, 255, 255, 0.11), transparent 68%),
+    radial-gradient(ellipse 90% 85% at 50% 50%, rgba(8, 10, 16, 0.36) 0%, rgba(5, 7, 11, 0.72) 100%),
+    url("/carbon2.jpg");
+  background-size: 100% 100%, 100% 100%, cover;
+  background-position: center, center, center;
+  background-repeat: no-repeat, no-repeat, no-repeat;
+}
+
+/* Inside Desktop Bento Shell, Chat Window is a translucent smoked-white crystal window
+   looking onto the carbon2.jpg liquid caustics behind the shell */
+@media (min-width: 768px) {
+  html[data-theme="carbon"] .hg-app-shell > .hg-chat-canvas {
+    background-color: rgba(10, 13, 19, 0.28);
+    background-image:
+      linear-gradient(155deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.02) 45%, rgba(6, 8, 13, 0.32) 100%);
+    backdrop-filter: blur(6px) saturate(140%);
+    -webkit-backdrop-filter: blur(6px) saturate(140%);
+    box-shadow:
+      inset 0 1px 0.5px rgba(255, 255, 255, 0.32),
+      0 26px 64px -18px rgba(0, 0, 0, 0.82);
+  }
+}
+
+/* [CARBON #4] White-Smoke Frosted Glass + Fine Brushed Dark Titanium Underlay on Sidebar & Modals */
+html[data-theme="carbon"] .hg-sidebar {
+  background-color: rgba(14, 17, 24, 0.54);
+  background-image:
+    linear-gradient(150deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.045) 45%, rgba(255, 255, 255, 0.075) 100%),
+    linear-gradient(180deg, rgba(13, 16, 23, 0.74) 0%, rgba(9, 11, 16, 0.84) 100%),
+    url("/carbon4.jpg");
+  background-size: 100% 100%, 100% 100%, cover;
+  background-position: center, center, center;
+  backdrop-filter: blur(34px) saturate(170%);
+  -webkit-backdrop-filter: blur(34px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.38),
+    inset -1px 0 0 rgba(255, 255, 255, 0.08),
+    0 24px 60px -16px rgba(0, 0, 0, 0.82);
+}
+
+html[data-theme="carbon"] .hg-modal-surface,
+html[data-theme="carbon"] .ai-neon-card {
+  background-color: rgba(16, 20, 28, 0.64);
+  background-image:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 42%, rgba(255, 255, 255, 0.07) 100%),
+    linear-gradient(165deg, rgba(15, 18, 26, 0.78) 0%, rgba(9, 11, 17, 0.88) 100%),
+    url("/carbon4.jpg");
+  background-size: 100% 100%, 100% 100%, cover;
+  background-position: center, center, center;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(36px) saturate(175%);
+  -webkit-backdrop-filter: blur(36px) saturate(175%);
+  box-shadow: var(--hg-shadow-modal);
+}
+
+/* [CARBON #3] 3D Woven Carbon Fiber Inlay ONLY on Focal Trim Pieces:
+   1) Brand / Modal Header Trim (.hg-carbon-header)
+   2) Logo Pedestal Medallion (.hg-carbon-medallion)
+   3) Recessed Segmented Tab Track (.hg-segmented) */
+html[data-theme="carbon"] .hg-carbon-header {
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.01) 100%),
+    linear-gradient(90deg, rgba(10, 12, 18, 0.76) 0%, rgba(14, 17, 25, 0.66) 50%, rgba(10, 12, 18, 0.8) 100%),
+    url("/carbon3.jpg");
+  background-size: 100% 100%, 100% 100%, 340px auto;
+  background-position: center, center, center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+html[data-theme="carbon"] .hg-carbon-medallion {
+  background-image:
+    radial-gradient(120% 100% at 50% 0%, rgba(255, 255, 255, 0.24) 0%, transparent 60%),
+    linear-gradient(145deg, rgba(10, 12, 18, 0.58), rgba(6, 8, 12, 0.74)),
+    url("/carbon3.jpg");
+  background-size: 100% 100%, 100% 100%, 180px auto;
+  background-position: center, center, center;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.42),
+    0 14px 30px -8px rgba(0, 0, 0, 0.78);
+}
+
+html[data-theme="carbon"] .hg-segmented {
+  background-color: rgba(8, 10, 15, 0.7);
+  background-image:
+    linear-gradient(180deg, rgba(7, 9, 14, 0.72) 0%, rgba(11, 14, 21, 0.8) 100%),
+    url("/carbon3.jpg");
+  background-size: 100% 100%, 260px auto;
+  background-position: center, center;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.68),
+    0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Pure White-Smoke Frosted Glass (NO carbon texture) for Header Bar, Cards, Inputs & Composer */
+html[data-theme="carbon"] .hg-glass-bar {
+  background-color: rgba(18, 22, 30, 0.46);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.045) 100%);
+  border-color: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.32),
+    0 10px 28px -12px rgba(0, 0, 0, 0.55);
+}
+
+html[data-theme="carbon"] .hg-group-card {
+  background-color: rgba(20, 24, 34, 0.42);
+  background-image:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.125) 0%, rgba(255, 255, 255, 0.038) 52%, rgba(255, 255, 255, 0.065) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.3),
+    0 14px 34px -14px rgba(0, 0, 0, 0.65);
+}
+
+html[data-theme="carbon"] .hg-input {
+  background-color: rgba(8, 10, 16, 0.48);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.02) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.4),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="carbon"] .hg-input:focus {
+  background-color: rgba(12, 15, 22, 0.58);
+  border-color: rgba(255, 255, 255, 0.44);
+  box-shadow:
+    0 0 0 3px rgba(255, 255, 255, 0.11),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.25);
+}
+
+html[data-theme="carbon"] .hg-composer-capsule {
+  background-color: rgba(16, 20, 28, 0.52);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.055) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: var(--hg-shadow-capsule);
+}
+
+html[data-theme="carbon"] .hg-composer-capsule:focus-within {
+  border-color: rgba(255, 255, 255, 0.46);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.11), var(--hg-shadow-capsule);
+}
+
+/* Secondary Button: Clean White-Smoke Translucent Frost (High Readability, Zero Noise) */
+html[data-theme="carbon"] .hg-btn-secondary {
+  background-color: rgba(255, 255, 255, 0.075);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.035) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #e6ecf5;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.3),
+    0 6px 16px -6px rgba(0, 0, 0, 0.55);
+}
+
+html[data-theme="carbon"] .hg-btn-secondary:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.48),
+    0 10px 22px -8px rgba(0, 0, 0, 0.68);
+}
+
+/* [CARBON #1] Luminous White-Smoke Liquid Glass + Veiled Forged Carbon Shimmer:
+   1) Primary Action Button (.hg-btn-primary)
+   2) Active Segmented Tab Pill (.hg-tab-active)
+   3) Selected Chip (.hg-chip-active)
+   4) Selected Chat Row (.hg-chat-item-active) */
+html[data-theme="carbon"] .hg-btn-primary,
+html[data-theme="carbon"] .ai-btn-neon {
+  background-color: rgba(255, 255, 255, 0.22);
+  background-image:
+    radial-gradient(125% 110% at 50% -18%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.2) 45%, rgba(255, 255, 255, 0.09) 68%, rgba(255, 255, 255, 0.22) 100%),
+    linear-gradient(180deg, rgba(26, 32, 44, 0.78) 0%, rgba(15, 19, 27, 0.86) 100%),
+    url("/carbon1.jpg");
+  background-size: 100% 100%, 100% 100%, 240px auto;
+  background-position: center, center, center;
+  border: 1px solid rgba(255, 255, 255, 0.48);
+  color: #ffffff !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.8),
+    inset 0 -1.5px 2px rgba(255, 255, 255, 0.22),
+    0 10px 26px -6px rgba(0, 0, 0, 0.76),
+    0 0 22px -5px rgba(255, 255, 255, 0.24);
+}
+
+html[data-theme="carbon"] .hg-btn-primary:hover,
+html[data-theme="carbon"] .ai-btn-neon:hover {
+  border-color: rgba(255, 255, 255, 0.66);
+  filter: brightness(1.09);
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.92),
+    inset 0 -1.5px 2.5px rgba(255, 255, 255, 0.3),
+    0 14px 30px -6px rgba(0, 0, 0, 0.82),
+    0 0 28px -4px rgba(255, 255, 255, 0.32);
+}
+
+html[data-theme="carbon"] .hg-tab-active {
+  background-color: rgba(255, 255, 255, 0.16);
+  background-image:
+    radial-gradient(130% 105% at 50% -15%, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.14) 50%, rgba(255, 255, 255, 0.06) 100%),
+    linear-gradient(180deg, rgba(24, 29, 40, 0.8) 0%, rgba(14, 17, 25, 0.86) 100%),
+    url("/carbon1.jpg");
+  background-size: 100% 100%, 100% 100%, 220px auto;
+  background-position: center, center, center;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.65),
+    0 6px 16px -6px rgba(0, 0, 0, 0.7);
+}
+
+html[data-theme="carbon"] .hg-chip-active {
+  background-color: rgba(255, 255, 255, 0.15);
+  background-image:
+    radial-gradient(125% 105% at 50% -15%, rgba(255, 255, 255, 0.4) 0%, rgba(255, 255, 255, 0.11) 55%, rgba(255, 255, 255, 0.16) 100%),
+    linear-gradient(180deg, rgba(24, 29, 40, 0.82) 0%, rgba(14, 17, 25, 0.88) 100%),
+    url("/carbon1.jpg");
+  background-size: 100% 100%, 100% 100%, 220px auto;
+  background-position: center, center, center;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.62),
+    0 8px 18px -8px rgba(0, 0, 0, 0.68);
+}
+
+html[data-theme="carbon"] .hg-chat-item:hover {
+  background-color: rgba(255, 255, 255, 0.065);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+html[data-theme="carbon"] .hg-chat-item-active {
+  background-color: rgba(255, 255, 255, 0.12);
+  background-image:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.07) 55%, rgba(255, 255, 255, 0.12) 100%),
+    linear-gradient(145deg, rgba(22, 27, 37, 0.82), rgba(13, 16, 23, 0.88)),
+    url("/carbon1.jpg");
+  background-size: 100% 100%, 100% 100%, 240px auto;
+  background-position: center, center, center;
+  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.48),
+    0 10px 24px -10px rgba(0, 0, 0, 0.76);
+}
+
+/* Monochrome Pearl-White Toggle Switch in Carbon Mode */
+html[data-theme="carbon"] .hg-toggle-on {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(218, 226, 238, 0.84) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 16px rgba(255, 255, 255, 0.28), inset 0 1px 0 #ffffff;
+}
+
+html[data-theme="carbon"] .hg-toggle-on .hg-toggle-thumb {
+  background: linear-gradient(180deg, #202634 0%, #0b0e14 100%);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+html[data-theme="carbon"] .hg-toggle-off {
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+html[data-theme="carbon"] .hg-toggle-off .hg-toggle-thumb {
+  background-color: rgba(255, 255, 255, 0.85);
+}
+
+/* Message Bubbles: Luminous White-Smoke Quartz Glass (Mine) vs Deep Smoked Glass (Peer) */
+html[data-theme="carbon"] .hg-msg-mine,
+html[data-theme="carbon"] .ai-msg-mine {
+  background-color: rgba(255, 255, 255, 0.2);
+  background-image:
+    radial-gradient(125% 100% at 50% -10%, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.14) 50%, rgba(255, 255, 255, 0.08) 72%, rgba(255, 255, 255, 0.18) 100%),
+    linear-gradient(135deg, rgba(48, 58, 76, 0.72) 0%, rgba(26, 32, 44, 0.8) 100%);
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.62),
+    inset 0 -1px 1.5px rgba(255, 255, 255, 0.16),
+    0 12px 28px -8px rgba(0, 0, 0, 0.72),
+    0 0 20px -6px rgba(255, 255, 255, 0.16);
+}
+
+html[data-theme="carbon"] .hg-msg-peer {
+  background-color: rgba(16, 20, 29, 0.62);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.025) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.17);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.26),
+    0 8px 22px -8px rgba(0, 0, 0, 0.65);
+}
+
+/* Call Surfaces in Carbon Mode */
+.hg-call-surface {
+  background-color: #090b10;
+}
+
+.hg-call-tile {
+  background-color: #12151d;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.hg-call-dock {
+  background-color: rgba(16, 19, 26, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.75);
+}
+
+html[data-theme="carbon"] .hg-call-surface {
+  background-image:
+    radial-gradient(ellipse 90% 80% at 50% 50%, rgba(7, 9, 14, 0.48) 0%, rgba(5, 7, 11, 0.82) 100%),
+    url("/carbon2.jpg");
+  background-size: 100% 100%, cover;
+  background-position: center, center;
+}
+
+html[data-theme="carbon"] .hg-call-tile {
+  background-image:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 100%),
+    linear-gradient(165deg, rgba(16, 20, 28, 0.76), rgba(9, 11, 17, 0.88)),
+    url("/carbon4.jpg");
+  background-size: 100% 100%, 100% 100%, cover;
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.3);
+}
+
+html[data-theme="carbon"] .hg-call-dock {
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 100%),
+    linear-gradient(180deg, rgba(12, 15, 22, 0.68), rgba(8, 10, 16, 0.8)),
+    url("/carbon3.jpg");
+  background-size: 100% 100%, 100% 100%, 300px auto;
+  border-color: rgba(255, 255, 255, 0.26);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.45),
+    0 22px 50px rgba(0, 0, 0, 0.88);
+}
+
+/* ==========================================================================
+   LEGACY AUTH / ANIMATIONS / LIGHT COMPAT / VIEWPORT
+   ========================================================================== */
 .ai-aurora-bg {
   background-color: var(--hg-bg);
 }
@@ -238,37 +791,36 @@ html[data-theme="light"] .hg-brand-gradient {
 .ai-neon-card {
   position: relative;
   border: 1px solid var(--hg-border-strong);
-  background: linear-gradient(165deg, rgba(20, 23, 34, 0.96), rgba(9, 10, 15, 0.98));
+  background-color: var(--hg-surface);
   box-shadow: var(--hg-shadow-modal);
 }
 
 .ai-neon-pill {
-  border: 1px solid rgba(99, 102, 241, 0.35);
-  background: #121520;
+  border: 1px solid var(--hg-accent-border);
+  background: var(--hg-surface-elevated);
 }
 
 .ai-neon-input:focus-within {
-  border-color: #6366f1;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16);
+  border-color: var(--hg-accent);
+  box-shadow: 0 0 0 3px var(--hg-accent-soft);
 }
 
 .ai-neon-text {
-  background: linear-gradient(90deg, #f8fafc, #93c5fd, #a5b4fc);
+  background: linear-gradient(110deg, #ffffff 15%, #e2e8f0 55%, #94a3b8 95%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .ai-btn-neon {
-  background: linear-gradient(135deg, #2563eb, #4f46e5);
-  box-shadow: 0 8px 20px -6px rgba(79, 70, 229, 0.5);
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  color: #ffffff !important;
 }
 
 .ai-msg-mine {
-  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
 }
 
-/* Animation chuyển động mượt */
 @keyframes hgMsgIn {
   from {
     opacity: 0;
@@ -312,12 +864,11 @@ html[data-theme="light"] .hg-brand-gradient {
   animation: hgFadeIn 160ms ease-out both;
 }
 
-/* Chế độ Sáng tương thích ngược cho các màn hình phụ chưa refactor */
 html[data-theme="light"] body,
 html[data-theme="light"] #root,
 html[data-theme="light"] .bg-\[\#020617\],
 html[data-theme="light"] .bg-\[\#090A0F\] {
-  background-color: #f3f5f9 !important;
+  background-color: #f3f5f8 !important;
   color: #0f172a !important;
 }
 
@@ -389,7 +940,7 @@ html[data-theme="light"] .ai-neon-card {
 }
 
 html[data-theme="light"] .ai-neon-text {
-  background: linear-gradient(90deg, #0f172a, #2563eb, #4f46e5);
+  background: linear-gradient(110deg, #0f172a 15%, #1e40af 60%, #2563eb 95%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -405,12 +956,16 @@ html[data-theme="light"] .ai-neon-text {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(142, 146, 164, 0.25);
+  background: rgba(255, 255, 255, 0.18);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(142, 146, 164, 0.45);
+  background: rgba(255, 255, 255, 0.34);
+}
+
+html[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.25);
 }
 
 html, body {
@@ -439,7 +994,6 @@ html, body, #root {
   padding-bottom: calc(0.65rem + env(safe-area-inset-bottom, 0px)) !important;
 }
 
-/* === POLISH: LIGHT MODE CONTRAST & MOBILE SAFARI NO-ZOOM === */
 html[data-theme="light"] .text-emerald-300,
 html[data-theme="light"] .text-emerald-400 {
   color: #047857 !important;
@@ -453,324 +1007,4 @@ html[data-theme="light"] .text-sky-300 {
   .hg-input {
     font-size: 16px !important;
   }
-}
-
-/* === STEALTH CARBON THEME (4-LAYER + IOS LIQUID GLASS) === */
-html[data-theme="carbon"] {
-  --hg-bg: #07090e;
-  --hg-sidebar: rgba(10, 12, 18, 0.82);
-  --hg-surface: #0e1119;
-  --hg-surface-elevated: rgba(255, 255, 255, 0.06);
-  --hg-surface-hover: rgba(255, 255, 255, 0.085);
-  --hg-surface-active: rgba(255, 255, 255, 0.13);
-  --hg-glass: rgba(12, 15, 22, 0.58);
-  --hg-input: rgba(8, 10, 16, 0.5);
-  --hg-border: rgba(255, 255, 255, 0.14);
-  --hg-border-strong: rgba(255, 255, 255, 0.24);
-  --hg-text-muted: #a8b0c0;
-  --hg-peer-bubble: rgba(16, 20, 30, 0.72);
-  --hg-shadow-modal: 0 34px 90px -18px rgba(0, 0, 0, 0.94), 0 0 0 1px rgba(255, 255, 255, 0.16), inset 0 1px 0.5px rgba(255, 255, 255, 0.22);
-  --hg-shadow-capsule: 0 18px 44px -10px rgba(0, 0, 0, 0.82), inset 0 1.5px 1px rgba(255, 255, 255, 0.3), inset 0 -1px 1px rgba(255, 255, 255, 0.1);
-}
-
-html[data-theme="carbon"] .hg-app-shell {
-  background-color: #07090e;
-  background-image:
-    linear-gradient(180deg, rgba(7, 9, 14, 0.7), rgba(7, 9, 14, 0.84)),
-    url("/carbon2.jpg");
-  background-size: 100% 100%, cover;
-  background-position: center, center;
-  background-repeat: no-repeat, no-repeat;
-}
-
-html[data-theme="carbon"] .hg-chat-canvas {
-  background-color: #07090e;
-  background-image:
-    radial-gradient(ellipse 75% 45% at 50% -10%, rgba(255, 255, 255, 0.08), transparent 68%),
-    radial-gradient(ellipse 90% 80% at 50% 50%, rgba(7, 9, 14, 0.52) 0%, rgba(5, 7, 11, 0.85) 100%),
-    url("/carbon2.jpg");
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: center, center, center;
-  background-repeat: no-repeat, no-repeat, no-repeat;
-}
-
-html[data-theme="carbon"] .hg-sidebar {
-  background-color: #0a0c12;
-  background-image:
-    linear-gradient(180deg, rgba(10, 12, 18, 0.68) 0%, rgba(7, 9, 14, 0.84) 100%),
-    url("/carbon4.jpg");
-  background-size: 100% 100%, cover;
-  background-position: center, center;
-  background-repeat: no-repeat, no-repeat;
-  box-shadow: inset -1px 0 0 0 rgba(255, 255, 255, 0.1);
-}
-
-html[data-theme="carbon"] .hg-modal-surface,
-html[data-theme="carbon"] .ai-neon-card {
-  background-color: #0e1119;
-  background-image:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.01) 35%, rgba(0, 0, 0, 0.14) 100%),
-    linear-gradient(165deg, rgba(16, 20, 29, 0.72) 0%, rgba(8, 10, 16, 0.88) 100%),
-    url("/carbon4.jpg");
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: center, center, center;
-  background-repeat: no-repeat, no-repeat, no-repeat;
-  border-color: rgba(255, 255, 255, 0.2);
-  box-shadow: var(--hg-shadow-modal);
-}
-
-html[data-theme="carbon"] .hg-glass-bar {
-  background-color: rgba(12, 15, 22, 0.58);
-  background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(0, 0, 0, 0.12) 100%),
-    linear-gradient(180deg, rgba(11, 14, 21, 0.62), rgba(8, 10, 16, 0.74)),
-    url("/carbon3.jpg");
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: center, center, center;
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.09);
-}
-
-html[data-theme="carbon"] .hg-group-card {
-  background-color: rgba(12, 15, 22, 0.56);
-  background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.015) 42%, rgba(0, 0, 0, 0.14) 100%),
-    linear-gradient(160deg, rgba(12, 15, 22, 0.66), rgba(8, 10, 16, 0.78)),
-    url("/carbon3.jpg");
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: center, center, center;
-  backdrop-filter: blur(20px) saturate(175%);
-  -webkit-backdrop-filter: blur(20px) saturate(175%);
-  border-color: rgba(255, 255, 255, 0.18);
-  box-shadow: 0 14px 34px -14px rgba(0, 0, 0, 0.75), inset 0 1px 0.5px rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.07);
-}
-
-html[data-theme="carbon"] .hg-segmented {
-  background-color: rgba(255, 255, 255, 0.04);
-  background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.02) 50%, rgba(0, 0, 0, 0.16) 100%),
-    linear-gradient(180deg, rgba(10, 12, 18, 0.58), rgba(7, 9, 14, 0.68)),
-    url("/carbon3.jpg");
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: center, center, center;
-  backdrop-filter: blur(20px) saturate(185%);
-  -webkit-backdrop-filter: blur(20px) saturate(185%);
-  border-color: rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(255, 255, 255, 0.07), 0 8px 20px -10px rgba(0, 0, 0, 0.7);
-}
-
-html[data-theme="carbon"] .hg-input {
-  background-color: rgba(255, 255, 255, 0.045);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.015) 48%, rgba(0, 0, 0, 0.12) 100%);
-  backdrop-filter: blur(18px) saturate(180%);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  border-color: rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.18), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
-}
-
-html[data-theme="carbon"] .hg-input:focus {
-  border-color: rgba(255, 255, 255, 0.52);
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14), inset 0 1px 1px rgba(255, 255, 255, 0.32);
-}
-
-html[data-theme="carbon"] .hg-composer-capsule {
-  background-color: rgba(255, 255, 255, 0.06);
-  background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 45%, rgba(0, 0, 0, 0.12) 100%),
-    linear-gradient(180deg, rgba(10, 12, 18, 0.58), rgba(7, 9, 14, 0.72)),
-    url("/carbon3.jpg");
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: center, center, center;
-  border-color: rgba(255, 255, 255, 0.24);
-  backdrop-filter: blur(26px) saturate(195%);
-  -webkit-backdrop-filter: blur(26px) saturate(195%);
-}
-
-html[data-theme="carbon"] .hg-composer-capsule:focus-within {
-  border-color: rgba(255, 255, 255, 0.48);
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12), var(--hg-shadow-capsule);
-}
-
-html[data-theme="carbon"] .hg-btn-secondary {
-  background-color: rgba(255, 255, 255, 0.065);
-  background-image:
-    radial-gradient(130% 90% at 50% 0%, rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0.07) 48%, rgba(255, 255, 255, 0.01) 62%, rgba(255, 255, 255, 0.12) 100%),
-    linear-gradient(180deg, rgba(16, 20, 30, 0.42), rgba(10, 12, 18, 0.52)),
-    url("/carbon1.jpg");
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: center, center, center;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  backdrop-filter: blur(18px) saturate(195%) brightness(1.06);
-  -webkit-backdrop-filter: blur(18px) saturate(195%) brightness(1.06);
-  box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.45),
-    inset 0 -1.5px 1.5px rgba(255, 255, 255, 0.14),
-    0 8px 18px -6px rgba(0, 0, 0, 0.65);
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease, filter 180ms ease;
-}
-
-html[data-theme="carbon"] .hg-btn-secondary:hover {
-  border-color: rgba(255, 255, 255, 0.44);
-  filter: brightness(1.12);
-  box-shadow:
-    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.62),
-    inset 0 -1.5px 2px rgba(255, 255, 255, 0.22),
-    0 12px 24px -8px rgba(0, 0, 0, 0.78),
-    0 0 16px -4px rgba(255, 255, 255, 0.22);
-}
-
-html[data-theme="carbon"] .hg-btn-secondary:active {
-  transform: scale(0.955);
-}
-
-html[data-theme="carbon"] .hg-btn-primary,
-html[data-theme="carbon"] .ai-btn-neon {
-  background-color: rgba(255, 255, 255, 0.14);
-  background-image:
-    radial-gradient(125% 110% at 50% -15%, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.16) 44%, rgba(255, 255, 255, 0.03) 58%, rgba(255, 255, 255, 0.22) 100%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(210, 222, 240, 0.08) 100%),
-    url("/carbon1.jpg");
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: center, center, center;
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  color: #ffffff !important;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(22px) saturate(210%) brightness(1.14);
-  -webkit-backdrop-filter: blur(22px) saturate(210%) brightness(1.14);
-  box-shadow:
-    inset 0 2px 1.5px rgba(255, 255, 255, 0.72),
-    inset 0 -2px 2.5px rgba(255, 255, 255, 0.26),
-    inset 1px 0 1px rgba(255, 255, 255, 0.22),
-    inset -1px 0 1px rgba(255, 255, 255, 0.22),
-    0 12px 28px -6px rgba(0, 0, 0, 0.72),
-    0 0 22px -6px rgba(255, 255, 255, 0.24);
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), filter 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
-}
-
-html[data-theme="carbon"] .hg-btn-primary:hover,
-html[data-theme="carbon"] .ai-btn-neon:hover {
-  border-color: rgba(255, 255, 255, 0.62);
-  filter: brightness(1.12);
-  box-shadow:
-    inset 0 2px 2px rgba(255, 255, 255, 0.85),
-    inset 0 -2px 3px rgba(255, 255, 255, 0.34),
-    0 14px 32px -6px rgba(0, 0, 0, 0.78),
-    0 0 26px -4px rgba(255, 255, 255, 0.34);
-}
-
-html[data-theme="carbon"] .hg-btn-primary:active,
-html[data-theme="carbon"] .ai-btn-neon:active {
-  transform: scale(0.955);
-}
-
-html[data-theme="carbon"] .hg-tab-active {
-  background-color: rgba(255, 255, 255, 0.13);
-  background-image:
-    radial-gradient(130% 105% at 50% -10%, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0.12) 48%, rgba(255, 255, 255, 0.02) 60%, rgba(255, 255, 255, 0.18) 100%),
-    linear-gradient(180deg, rgba(24, 28, 38, 0.35), rgba(14, 17, 24, 0.48)),
-    url("/carbon1.jpg");
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: center, center, center;
-  color: #ffffff;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(20px) saturate(200%) brightness(1.1);
-  -webkit-backdrop-filter: blur(20px) saturate(200%) brightness(1.1);
-  box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.65),
-    inset 0 -1.5px 1.5px rgba(255, 255, 255, 0.22),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.34),
-    0 8px 18px -6px rgba(0, 0, 0, 0.68);
-}
-
-html[data-theme="carbon"] .hg-chat-item-active {
-  background-color: rgba(255, 255, 255, 0.1);
-  background-image:
-    radial-gradient(125% 95% at 50% 0%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 52%, rgba(255, 255, 255, 0.1) 100%),
-    linear-gradient(145deg, rgba(24, 28, 38, 0.44), rgba(12, 15, 22, 0.6)),
-    url("/carbon1.jpg");
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: center, center, center;
-  border-color: rgba(255, 255, 255, 0.34) !important;
-  backdrop-filter: blur(18px) saturate(190%);
-  -webkit-backdrop-filter: blur(18px) saturate(190%);
-  box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.42),
-    inset 0 -1px 1px rgba(255, 255, 255, 0.14),
-    0 10px 22px -10px rgba(0, 0, 0, 0.78);
-}
-
-html[data-theme="carbon"] .hg-msg-mine,
-html[data-theme="carbon"] .ai-msg-mine {
-  background-color: rgba(255, 255, 255, 0.16);
-  background-image:
-    radial-gradient(120% 95% at 50% 0%, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.08) 48%, rgba(255, 255, 255, 0.02) 60%, rgba(255, 255, 255, 0.14) 100%),
-    linear-gradient(135deg, rgba(56, 66, 86, 0.72) 0%, rgba(28, 34, 48, 0.82) 100%);
-  color: #ffffff !important;
-  border: 1px solid rgba(255, 255, 255, 0.32);
-  backdrop-filter: blur(18px) saturate(190%);
-  -webkit-backdrop-filter: blur(18px) saturate(190%);
-  box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.55),
-    inset 0 -1.5px 1.5px rgba(255, 255, 255, 0.16),
-    0 10px 24px -8px rgba(0, 0, 0, 0.7);
-}
-
-html[data-theme="carbon"] .hg-msg-peer {
-  background-color: rgba(16, 20, 30, 0.72);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.015) 46%, rgba(0, 0, 0, 0.1) 100%);
-  border-color: rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(18px) saturate(175%);
-  -webkit-backdrop-filter: blur(18px) saturate(175%);
-  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.24), 0 8px 22px -8px rgba(0, 0, 0, 0.65);
-}
-
-html[data-theme="carbon"] .hg-brand-gradient,
-html[data-theme="carbon"] .ai-neon-text {
-  background: linear-gradient(110deg, #ffffff 15%, #e5ebf5 55%, #b8c4d8 95%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.hg-call-surface {
-  background-color: #090a0f;
-}
-
-.hg-call-tile {
-  background-color: #121520;
-}
-
-html[data-theme="carbon"] .hg-call-surface {
-  background-image:
-    radial-gradient(ellipse 90% 80% at 50% 50%, rgba(7, 9, 14, 0.56) 0%, rgba(5, 7, 11, 0.88) 100%),
-    url("/carbon2.jpg");
-  background-size: 100% 100%, cover;
-  background-position: center, center;
-  background-repeat: no-repeat, no-repeat;
-}
-
-html[data-theme="carbon"] .hg-call-tile {
-  background-image:
-    linear-gradient(165deg, rgba(18, 21, 30, 0.78), rgba(8, 10, 16, 0.92)),
-    url("/carbon4.jpg");
-  background-size: 100% 100%, cover;
-  background-position: center, center;
-  background-repeat: no-repeat, no-repeat;
-}
-
-html[data-theme="carbon"] .hg-call-dock {
-  background-image:
-    radial-gradient(130% 100% at 50% 0%, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.05) 48%, rgba(255, 255, 255, 0.14) 100%),
-    linear-gradient(180deg, rgba(14, 17, 26, 0.56), rgba(8, 10, 16, 0.68)),
-    url("/carbon3.jpg");
-  background-size: 100% 100%, 100% 100%, cover;
-  background-position: center, center, center;
-  border-color: rgba(255, 255, 255, 0.28);
-  backdrop-filter: blur(26px) saturate(200%);
-  -webkit-backdrop-filter: blur(26px) saturate(200%);
-  box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.48),
-    inset 0 -1.5px 1.5px rgba(255, 255, 255, 0.16),
-    0 22px 50px rgba(0, 0, 0, 0.88);
 }

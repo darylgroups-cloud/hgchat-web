@@ -72,13 +72,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         )}
         {uploading && (
           <div className="px-3.5 py-2 rounded-2xl hg-glass-bar border space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] text-indigo-300 font-medium">
+            <div className="flex items-center justify-between text-[11px] hg-accent-text font-medium">
               <span>Đang mã hóa & tải tệp lên đám mây...</span>
               <span>{uploadProgress !== null ? `${uploadProgress}%` : "..."}</span>
             </div>
             <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-blue-500 to-indigo-500 transition-all duration-150"
+                className="h-full bg-[var(--hg-accent)] transition-all duration-150"
                 style={{ width: `${uploadProgress ?? 15}%` }}
               />
             </div>
@@ -87,7 +87,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
         {(replyTo || editingMsg) && (
           <div className="px-3.5 py-2 rounded-2xl hg-glass-bar border flex items-center justify-between text-xs animate-hg-fade">
-            <span className="truncate text-indigo-300 font-medium">
+            <span className="truncate hg-accent-text font-medium">
               {editingMsg
                 ? `Đang sửa: ${editingMsg.content}`
                 : `Đang trả lời: ${replyTo ? formatMessagePreview(replyTo) : ""}`}
@@ -153,7 +153,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             title="Chèn biểu tượng cảm xúc"
             className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition hg-press ${
               showEmojiPicker
-                ? "bg-indigo-500/20 text-indigo-400"
+                ? "hg-chip-active"
                 : "hover:bg-white/[0.07] hg-text-muted hover:hg-text-main"
             }`}
           >

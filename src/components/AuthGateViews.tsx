@@ -34,8 +34,10 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
   return (
     <div className="min-h-dvh hg-chat-canvas hg-text-main flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-3xl hg-modal-surface p-6 sm:p-8 space-y-6 animate-hg-modal">
-        <div className="text-center space-y-2">
-          <img src="/logo.png" alt="HG CHAT" className="w-14 h-14 mx-auto rounded-2xl border border-indigo-400/30 shadow-lg object-cover" />
+        <div className="text-center space-y-2.5">
+          <div className="w-16 h-16 mx-auto rounded-3xl hg-carbon-medallion flex items-center justify-center">
+            <img src="/logo.png" alt="HG CHAT" className="w-12 h-12 rounded-2xl object-cover" />
+          </div>
           <h1 className="text-2xl font-black tracking-tight hg-brand-gradient">HG CHAT</h1>
           <p className="text-xs hg-text-muted">Nhắn tin riêng tư Zero-Knowledge E2EE, gọi thoại & video tốc độ cao</p>
         </div>
@@ -85,7 +87,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
           <button
             type="button"
             onClick={() => setAuthMode(authMode === "login" ? "register" : "login")}
-            className="text-xs text-indigo-400 hover:underline font-medium"
+            className="text-xs hg-accent-text hover:underline font-medium"
           >
             {authMode === "login" ? "Chưa có tài khoản? Đăng ký ngay" : "Đã có tài khoản? Đăng nhập"}
           </button>
@@ -93,7 +95,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
 
         <div className="pt-3 border-t border-white/[0.08] text-center space-y-1.5 text-[11px] hg-text-muted">
           <p>Bằng việc tiếp tục, bạn đồng ý với quy định của HG CHAT:</p>
-          <div className="flex items-center justify-center gap-3 text-indigo-400 font-medium">
+          <div className="flex items-center justify-center gap-3 hg-accent-text font-medium">
             <button type="button" onClick={() => setLegalTab("terms")} className="hover:underline">
               Điều khoản sử dụng
             </button>

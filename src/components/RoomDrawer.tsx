@@ -89,9 +89,9 @@ export const RoomDrawer: React.FC<RoomDrawerProps> = ({
 
   return (
     <aside className="fixed inset-0 z-30 md:static md:z-auto w-full md:w-80 lg:w-96 border-l hg-sidebar flex flex-col shrink-0 animate-hg-fade">
-      <div className="px-4 py-3.5 border-b border-white/[0.06] flex items-center justify-between gap-2 hg-safe-top">
+      <div className="px-4 py-3.5 hg-carbon-header flex items-center justify-between gap-2 hg-safe-top">
         <div className="flex items-center gap-2 min-w-0">
-          <FolderOpen className="w-4 h-4 text-indigo-400 shrink-0" />
+          <FolderOpen className="w-4 h-4 hg-accent-text shrink-0" />
           <span className="font-bold text-sm hg-text-main truncate">Kho lưu trữ & Tìm kiếm</span>
         </div>
         <button

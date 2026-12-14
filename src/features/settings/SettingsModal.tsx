@@ -44,13 +44,11 @@ const ToggleSwitch: React.FC<{ checked: boolean; onChange: (val: boolean) => voi
     aria-checked={checked}
     onClick={() => onChange(!checked)}
     className={`w-11 h-6 rounded-full transition-all duration-200 p-0.5 shrink-0 hg-press ${
-      checked
-        ? "bg-indigo-500 shadow-[0_0_12px_rgba(99,102,241,0.45)]"
-        : "bg-white/[0.1] border border-white/[0.12]"
+      checked ? "hg-toggle-on" : "hg-toggle-off"
     }`}
   >
     <span
-      className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform duration-200 ease-out ${
+      className={`block w-5 h-5 rounded-full hg-toggle-thumb shadow-sm transition-transform duration-200 ease-out ${
         checked ? "translate-x-5" : "translate-x-0"
       }`}
     />
@@ -331,17 +329,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         className="w-full max-w-2xl rounded-3xl hg-modal-surface overflow-hidden flex flex-col max-h-[90vh] animate-hg-modal"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
+        {/* Header (Woven Carbon Trim Accent) */}
+        <div className="px-6 py-4 hg-carbon-header flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <img
-              src="/logo.png"
-              alt="HG CHAT"
-              className="w-8 h-8 rounded-xl border border-indigo-400/30 object-cover shadow-sm"
-            />
+            <div className="p-0.5 rounded-xl hg-carbon-medallion shrink-0">
+              <img
+                src="/logo.png"
+                alt="HG CHAT"
+                className="w-8 h-8 rounded-[10px] object-cover"
+              />
+            </div>
             <div>
               <h2 className="font-bold hg-text-main text-base leading-tight">Cài đặt HG CHAT</h2>
-              <p className="text-[11px] hg-text-muted">Tùy chỉnh tài khoản, giao diện & khóa bảo mật đầu cuối</p>
+              <p className="text-[11px] hg-text-muted mt-0.5">Tùy chỉnh tài khoản, giao diện & khóa bảo mật đầu cuối</p>
             </div>
           </div>
           <button
@@ -355,13 +355,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Segmented Tab Bar */}
-        <div className="px-5 pt-3.5 pb-1">
+        <div className="px-6 pt-4 pb-1">
           <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl hg-segmented">
             <button
               type="button"
               onClick={() => setTab("profile")}
               className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all hg-press ${
-                tab === "profile" ? "hg-tab-active" : "hg-text-muted hover:hg-text-main"
+                tab === "profile" ? "hg-tab-active" : "hg-text-muted hover:hg-text-main border border-transparent"
               }`}
             >
               <User className="w-3.5 h-3.5" />
@@ -371,7 +371,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="button"
               onClick={() => setTab("storage")}
               className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all hg-press ${
-                tab === "storage" ? "hg-tab-active" : "hg-text-muted hover:hg-text-main"
+                tab === "storage" ? "hg-tab-active" : "hg-text-muted hover:hg-text-main border border-transparent"
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
@@ -381,7 +381,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="button"
               onClick={() => setTab("security")}
               className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all hg-press ${
-                tab === "security" ? "hg-tab-active" : "hg-text-muted hover:hg-text-main"
+                tab === "security" ? "hg-tab-active" : "hg-text-muted hover:hg-text-main border border-transparent"
               }`}
             >
               <Shield className="w-3.5 h-3.5" />
@@ -391,20 +391,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto space-y-5 flex-1">
+        <div className="p-6 overflow-y-auto space-y-6 flex-1">
           {notice && (
-            <div className="px-3.5 py-2.5 rounded-2xl bg-indigo-500/12 border border-indigo-400/30 text-indigo-300 text-xs flex items-center gap-2 animate-hg-fade">
-              <Check className="w-4 h-4 shrink-0 text-indigo-400" />
+            <div className="px-4 py-2.5 rounded-xl hg-group-card hg-text-main text-xs flex items-center gap-2 animate-hg-fade">
+              <Check className="w-4 h-4 shrink-0 text-emerald-400" />
               <span>{notice}</span>
             </div>
           )}
 
           {tab === "profile" && (
-            <div className="space-y-4">
+            <div className="space-y-3">
               <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1">
                 Thông tin hiển thị công khai
               </div>
-              <div className="rounded-2xl hg-group-card p-4 space-y-4">
+              <div className="rounded-2xl hg-group-card p-5 space-y-4">
                 <div>
                   <label className="block text-xs font-medium hg-text-sub mb-1.5">Tên hiển thị</label>
                   <input
@@ -418,7 +418,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <input
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl hg-input text-base sm:text-sm font-mono text-indigo-400"
+                    className="w-full px-3.5 py-2.5 rounded-xl hg-input text-base sm:text-sm font-mono hg-accent-text"
                   />
                 </div>
                 <div>
@@ -436,22 +436,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {tab === "storage" && (
-            <div className="space-y-5">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1 mb-2">
+            <div className="space-y-6">
+              <div className="space-y-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1">
                   Giao diện & Tự hủy tin nhắn
                 </div>
-                <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
-                  <div className="p-4 space-y-2.5">
+                <div className="rounded-2xl hg-group-card p-5 space-y-5">
+                  <div className="space-y-2.5">
                     <div className="text-xs font-medium hg-text-main">Chế độ giao diện hiển thị</div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-3 gap-2.5">
                       <button
                         type="button"
                         onClick={() => handleThemeChange("carbon")}
-                        className={`py-2.5 px-2.5 rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition hg-press ${
-                          themeMode === "carbon"
-                            ? "bg-white/[0.15] border-white/45 text-white shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.55)]"
-                            : "hg-btn-secondary"
+                        className={`py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition hg-press ${
+                          themeMode === "carbon" ? "hg-chip-active" : "hg-btn-secondary"
                         }`}
                       >
                         <Layers className="w-4 h-4 shrink-0" /> Carbon
@@ -459,10 +457,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleThemeChange("dark")}
-                        className={`py-2.5 px-2.5 rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition hg-press ${
-                          themeMode === "dark"
-                            ? "bg-indigo-500/15 border-indigo-400/50 text-indigo-300"
-                            : "hg-btn-secondary"
+                        className={`py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition hg-press ${
+                          themeMode === "dark" ? "hg-chip-active" : "hg-btn-secondary"
                         }`}
                       >
                         <Moon className="w-4 h-4 shrink-0" /> Tối trơn
@@ -470,10 +466,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleThemeChange("light")}
-                        className={`py-2.5 px-2.5 rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition hg-press ${
-                          themeMode === "light"
-                            ? "bg-indigo-500/15 border-indigo-500 text-indigo-600"
-                            : "hg-btn-secondary"
+                        className={`py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition hg-press ${
+                          themeMode === "light" ? "hg-chip-active" : "hg-btn-secondary"
                         }`}
                       >
                         <Sun className="w-4 h-4 shrink-0" /> Sáng
@@ -481,11 +475,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="p-4 space-y-2.5">
+                  <div className="space-y-2.5 pt-1">
                     <div className="text-xs font-medium hg-text-main">
                       Thời gian tự hủy mặc định cho cuộc trò chuyện mới
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-3 gap-2.5">
                       {[
                         { val: 1, label: "24 giờ (1 ngày)" },
                         { val: 7, label: "7 ngày (1 tuần)" },
@@ -495,10 +489,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           key={opt.val}
                           type="button"
                           onClick={() => setRetentionDays(opt.val)}
-                          className={`py-2 px-3 rounded-xl border text-xs font-medium transition hg-press ${
-                            retentionDays === opt.val
-                              ? "bg-indigo-500/15 border-indigo-400/50 text-indigo-300"
-                              : "hg-btn-secondary"
+                          className={`py-2.5 px-3 rounded-xl text-xs font-semibold transition hg-press ${
+                            retentionDays === opt.val ? "hg-chip-active" : "hg-btn-secondary"
                           }`}
                         >
                           {opt.label}
@@ -509,18 +501,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1 mb-2">
+              <div className="space-y-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1">
                   Quyền riêng tư & Tiện ích
                 </div>
-                <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
-                  <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-2xl hg-group-card p-5 space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs hg-text-muted mb-1.5">Ai được phép nhắn tin trước</label>
                       <select
                         value={whoMsg}
                         onChange={(e) => setWhoMsg(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl hg-input text-xs font-medium"
+                        className="w-full px-3.5 py-2.5 rounded-xl hg-input text-xs font-medium"
                       >
                         <option value="everyone">Mọi người</option>
                         <option value="contacts">Chỉ bạn bè đã kết bạn</option>
@@ -532,7 +524,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <select
                         value={whoCall}
                         onChange={(e) => setWhoCall(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl hg-input text-xs font-medium"
+                        className="w-full px-3.5 py-2.5 rounded-xl hg-input text-xs font-medium"
                       >
                         <option value="everyone">Mọi người</option>
                         <option value="contacts">Chỉ bạn bè đã kết bạn</option>
@@ -541,24 +533,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="p-4 flex items-center justify-between gap-4">
+                  <div className="flex items-center justify-between gap-4 pt-1">
                     <div>
                       <div className="text-sm font-medium hg-text-main">Ẩn trạng thái Đang hoạt động (Online)</div>
-                      <div className="text-[11px] hg-text-muted mt-0.5">
+                      <div className="text-xs hg-text-muted mt-0.5">
                         Người khác sẽ không thấy chấm xanh khi bạn mở ứng dụng
                       </div>
                     </div>
                     <ToggleSwitch checked={hideOnline === 1} onChange={(v) => setHideOnline(v ? 1 : 0)} />
                   </div>
 
-                  <div className="p-4 flex items-center justify-between gap-4">
+                  <div className="flex items-center justify-between gap-4 pt-1">
                     <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-xl bg-sky-500/12 border border-sky-400/20 flex items-center justify-center shrink-0 mt-0.5">
-                        <MapPin className="w-4 h-4 text-sky-400" />
+                      <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.14] flex items-center justify-center shrink-0 mt-0.5">
+                        <MapPin className="w-4 h-4 hg-accent-text" />
                       </div>
                       <div>
                         <div className="text-sm font-medium hg-text-main">Chia sẻ vị trí GPS</div>
-                        <div className="text-[11px] hg-text-muted mt-0.5">
+                        <div className="text-xs hg-text-muted mt-0.5">
                           Tắt để ẩn nút gửi tọa độ GPS trong khung nhắn tin
                         </div>
                       </div>
@@ -571,193 +563,202 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {tab === "security" && (
-            <div className="space-y-5">
-              {/* Nhóm 1: Mã hóa đầu cuối */}
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1 mb-2">
+            <div className="space-y-6">
+              {/* Nhóm 1: Mã hóa đầu cuối (tách rõ thành các khối bằng khoảng trống) */}
+              <div className="space-y-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1">
                   Mã hóa đầu cuối & Thông báo thiết bị
                 </div>
-                <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
-                  <div className="p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        <div className="w-8 h-8 rounded-xl bg-emerald-500/12 border border-emerald-400/25 flex items-center justify-center shrink-0 mt-0.5">
-                          <ShieldCheck className="w-4 h-4 text-emerald-400" />
+
+                {/* Khối 1A: Per-Device E2EE */}
+                <div className="rounded-2xl hg-group-card p-5 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.14] flex items-center justify-center shrink-0 mt-0.5">
+                        <ShieldCheck className="w-4 h-4 hg-accent-text" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-semibold hg-text-main">
+                          Mã hóa đầu cuối đa thiết bị (Per-Device E2EE)
                         </div>
-                        <div>
-                          <div className="text-sm font-semibold hg-text-main">
-                            Mã hóa đầu cuối đa thiết bị (Per-Device E2EE)
-                          </div>
-                          <div className="text-[11px] hg-text-muted mt-0.5 leading-relaxed">
-                            Khóa riêng tư ECDH P-256 được khóa cứng trong trình duyệt này (không thể xuất ra ngoài) và tự động đồng bộ khóa phòng sang ứng dụng Android.
-                          </div>
+                        <div className="text-xs hg-text-muted mt-1 leading-relaxed">
+                          Khóa riêng tư ECDH P-256 được khóa cứng trong trình duyệt này (không thể xuất ra ngoài) và tự động đồng bộ khóa phòng sang ứng dụng Android.
                         </div>
                       </div>
-                      <span className="text-[11px] font-medium px-2.5 py-1 rounded-full shrink-0 bg-emerald-500/15 border border-emerald-400/25 text-emerald-300">
-                        {e2eeHasCloudBackup ? "Đã xác thực" : "Đang đồng bộ..."}
-                      </span>
                     </div>
-                    <div className="pl-11 flex flex-wrap items-center justify-between gap-2 text-[11px] hg-text-muted">
-                      <span>Mã định danh thiết bị này:</span>
-                      <code className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-emerald-300 font-mono">
-                        {getDeviceId()}
-                      </code>
+                    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full shrink-0 bg-emerald-500/12 border border-emerald-400/25 text-emerald-300">
+                      {e2eeHasCloudBackup ? "Đã xác thực" : "Đang đồng bộ..."}
+                    </span>
+                  </div>
+
+                  <div className="pl-11 flex flex-wrap items-center justify-between gap-2 text-xs hg-text-muted">
+                    <span>Mã định danh thiết bị này:</span>
+                    <code className="px-2.5 py-1 rounded-lg hg-input hg-accent-text font-mono text-[11px]">
+                      {getDeviceId()}
+                    </code>
+                  </div>
+
+                  <div className="pl-11 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs hg-text-muted">
+                      Gặp lỗi giải mã tin nhắn? Làm mới cache khóa phiên:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setNotice("Đang xóa cache khóa phiên & đồng bộ lại E2EE...");
+                        await resetAllRoomRatchetAndKeys();
+                        await ensureIdentityKeyPair().catch(() => {});
+                        window.dispatchEvent(new Event("hg_e2ee_keys_updated"));
+                        setNotice("Đã đồng bộ lại khóa E2EE! Các phòng chat sẽ tự giải mã lại.");
+                      }}
+                      className="h-8 px-3.5 rounded-xl hg-btn-secondary text-xs font-medium inline-flex items-center gap-1.5"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Đồng bộ lại khóa E2EE</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Khối 1B: Cloud Key Vault */}
+                <div className="rounded-2xl hg-group-card p-5 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-semibold hg-text-main flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.14] flex items-center justify-center shrink-0">
+                        <KeyRound className="w-4 h-4 hg-accent-text" />
+                      </div>
+                      <span>Sao lưu & Khôi phục tin cũ (Cloud Key Vault)</span>
                     </div>
-                    <div className="pl-11 pt-1 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] hg-text-muted">
-                        Gặp lỗi giải mã tin nhắn? Làm mới cache khóa phiên:
-                      </span>
+                    <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-emerald-500/12 border border-emerald-400/25 text-emerald-300">
+                      {vaultHasBackup ? `Đã sao lưu (${vaultRoomCount} khóa phòng)` : "Chưa sao lưu"}
+                    </span>
+                  </div>
+
+                  <p className="pl-11 text-xs hg-text-muted leading-relaxed">
+                    Mã hóa bộ khóa phòng bằng mã <code className="hg-accent-text font-mono">HGK1-</code> (Zero-Knowledge). Đổi máy, thoát tài khoản hoặc cài lại chỉ cần nhập lại mã này để đọc ngay tin nhắn cũ.
+                  </p>
+
+                  <div className="pl-11 flex flex-wrap gap-2">
+                    <input
+                      type="text"
+                      value={vaultPassphrase}
+                      onChange={(e) => setVaultPassphrase(e.target.value)}
+                      placeholder="Nhập mã HGK1-... hoặc mật khẩu (tối thiểu 12 ký tự)"
+                      className="flex-1 min-w-[200px] h-9 px-3.5 rounded-xl hg-input text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setVaultPassphrase(generateRecoveryKey())}
+                      className="h-9 px-3.5 rounded-xl hg-btn-secondary text-xs font-medium"
+                    >
+                      Tạo mã HGK1-
+                    </button>
+                    {vaultPassphrase.trim() && (
                       <button
                         type="button"
-                        onClick={async () => {
-                          setNotice("Đang xóa cache khóa phiên & đồng bộ lại E2EE...");
-                          await resetAllRoomRatchetAndKeys();
-                          await ensureIdentityKeyPair().catch(() => {});
-                          window.dispatchEvent(new Event("hg_e2ee_keys_updated"));
-                          setNotice("Đã đồng bộ lại khóa E2EE! Các phòng chat sẽ tự giải mã lại.");
+                        onClick={() => {
+                          navigator.clipboard?.writeText(vaultPassphrase.trim()).catch(() => {});
+                          setNotice("Đã sao chép mã khôi phục HGK1- vào bộ nhớ tạm. Hãy cất giữ nơi an toàn!");
                         }}
-                        className="h-8 px-3 rounded-lg hg-btn-secondary text-xs font-medium text-emerald-300 inline-flex items-center gap-1.5"
+                        className="h-9 px-3 rounded-xl hg-btn-secondary text-xs font-medium inline-flex items-center gap-1"
+                        title="Sao chép mã khôi phục"
                       >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Đồng bộ lại khóa E2EE</span>
+                        <Copy className="w-3.5 h-3.5" />
                       </button>
-                    </div>
+                    )}
+                  </div>
 
-                    <div className="pl-11 pt-3 border-t border-white/[0.06] space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="text-xs font-semibold hg-text-main flex items-center gap-1.5">
-                          <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>Sao lưu & Khôi phục tin cũ (Cloud Key Vault)</span>
-                        </div>
-                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] text-emerald-300">
-                          {vaultHasBackup ? `Đã sao lưu (${vaultRoomCount} khóa phòng)` : "Chưa sao lưu"}
-                        </span>
-                      </div>
-                      <p className="text-[11px] hg-text-muted leading-relaxed">
-                        Mã hóa bộ khóa phòng bằng mã <code className="text-emerald-300">HGK1-</code> (Zero-Knowledge). Đổi máy, thoát tài khoản hoặc cài lại chỉ cần nhập lại mã này để đọc ngay tin nhắn cũ.
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <input
-                          type="text"
-                          value={vaultPassphrase}
-                          onChange={(e) => setVaultPassphrase(e.target.value)}
-                          placeholder="Nhập mã HGK1-... hoặc mật khẩu (tối thiểu 12 ký tự)"
-                          className="flex-1 min-w-[200px] h-9 px-3 rounded-xl bg-black/25 border border-white/[0.1] text-xs font-mono hg-text-main outline-none focus:border-emerald-400/50"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setVaultPassphrase(generateRecoveryKey())}
-                          className="h-9 px-3 rounded-xl hg-btn-secondary text-xs font-medium text-emerald-300"
-                        >
-                          Tạo mã HGK1-
-                        </button>
-                        {vaultPassphrase.trim() && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(vaultPassphrase.trim()).catch(() => {});
-                              setNotice("Đã sao chép mã khôi phục HGK1- vào bộ nhớ tạm. Hãy cất giữ nơi an toàn!");
-                            }}
-                            className="h-9 px-2.5 rounded-xl hg-btn-secondary text-xs font-medium hg-text-main inline-flex items-center gap-1"
-                            title="Sao chép mã khôi phục"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          disabled={vaultBusy}
-                          onClick={async () => {
-                            if (vaultPassphrase.trim().length < 12) {
-                              setNotice("Vui lòng nhập hoặc tạo mã HGK1- dài tối thiểu 12 ký tự.");
-                              return;
-                            }
-                            setVaultBusy(true);
-                            setNotice("Đang mã hóa và sao lưu khóa phòng lên Cloud Key Vault...");
-                            try {
-                              const res = await backupRoomKeysToCloudVault(vaultPassphrase);
-                              setVaultHasBackup(true);
-                              setVaultRoomCount(res.roomCount);
-                              setNotice(`Đã sao lưu an toàn ${res.roomCount} khóa phòng lên đám mây! Hãy lưu kỹ mã HGK1-.`);
-                            } catch (err) {
-                              setNotice(err instanceof Error ? err.message : "Không thể sao lưu khóa E2EE.");
-                            } finally {
-                              setVaultBusy(false);
-                            }
-                          }}
-                          className="h-8 px-3 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-50"
-                        >
-                          Sao lưu khóa lên đám mây
-                        </button>
-                        <button
-                          type="button"
-                          disabled={vaultBusy}
-                          onClick={async () => {
-                            if (vaultPassphrase.trim().length < 12) {
-                              setNotice("Vui lòng nhập đúng mã HGK1- hoặc mật khẩu khôi phục đã lưu.");
-                              return;
-                            }
-                            setVaultBusy(true);
-                            setNotice("Đang giải mã Cloud Key Vault và khôi phục lịch sử tin nhắn...");
-                            try {
-                              const res = await restoreRoomKeysFromCloudVault(vaultPassphrase);
-                              window.dispatchEvent(new Event("hg_e2ee_keys_updated"));
-                              onRefresh();
-                              setNotice(`Đã khôi phục thành công ${res.restoredCount} khóa phòng! Các tin nhắn cũ sẽ tự giải mã ngay.`);
-                            } catch (err) {
-                              setNotice(err instanceof Error ? err.message : "Không thể khôi phục khóa E2EE.");
-                            } finally {
-                              setVaultBusy(false);
-                            }
-                          }}
-                          className="h-8 px-3 rounded-lg hg-btn-secondary text-xs font-medium text-sky-300 disabled:opacity-50"
-                        >
-                          Khôi phục tin cũ
-                        </button>
+                  <div className="pl-11 flex flex-wrap gap-2.5 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={vaultBusy}
+                      onClick={async () => {
+                        if (vaultPassphrase.trim().length < 12) {
+                          setNotice("Vui lòng nhập hoặc tạo mã HGK1- dài tối thiểu 12 ký tự.");
+                          return;
+                        }
+                        setVaultBusy(true);
+                        setNotice("Đang mã hóa và sao lưu khóa phòng lên Cloud Key Vault...");
+                        try {
+                          const res = await backupRoomKeysToCloudVault(vaultPassphrase);
+                          setVaultHasBackup(true);
+                          setVaultRoomCount(res.roomCount);
+                          setNotice(`Đã sao lưu an toàn ${res.roomCount} khóa phòng lên đám mây! Hãy lưu kỹ mã HGK1-.`);
+                        } catch (err) {
+                          setNotice(err instanceof Error ? err.message : "Không thể sao lưu khóa E2EE.");
+                        } finally {
+                          setVaultBusy(false);
+                        }
+                      }}
+                      className="h-9 px-4 rounded-xl hg-btn-primary text-xs font-semibold disabled:opacity-50"
+                    >
+                      Sao lưu khóa lên đám mây
+                    </button>
+                    <button
+                      type="button"
+                      disabled={vaultBusy}
+                      onClick={async () => {
+                        if (vaultPassphrase.trim().length < 12) {
+                          setNotice("Vui lòng nhập đúng mã HGK1- hoặc mật khẩu khôi phục đã lưu.");
+                          return;
+                        }
+                        setVaultBusy(true);
+                        setNotice("Đang giải mã Cloud Key Vault và khôi phục lịch sử tin nhắn...");
+                        try {
+                          const res = await restoreRoomKeysFromCloudVault(vaultPassphrase);
+                          window.dispatchEvent(new Event("hg_e2ee_keys_updated"));
+                          onRefresh();
+                          setNotice(`Đã khôi phục thành công ${res.restoredCount} khóa phòng! Các tin nhắn cũ sẽ tự giải mã ngay.`);
+                        } catch (err) {
+                          setNotice(err instanceof Error ? err.message : "Không thể khôi phục khóa E2EE.");
+                        } finally {
+                          setVaultBusy(false);
+                        }
+                      }}
+                      className="h-9 px-4 rounded-xl hg-btn-secondary text-xs font-medium disabled:opacity-50"
+                    >
+                      Khôi phục tin cũ
+                    </button>
+                  </div>
+                </div>
+
+                {/* Khối 1C: Thông báo đẩy & Chuông cuộc gọi */}
+                <div className="rounded-2xl hg-group-card p-5 flex items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-400/20 flex items-center justify-center shrink-0 mt-0.5">
+                      <BellRing className="w-4 h-4 hg-accent-text" />
+                    </div>
+                    <div>
+                      <div className="text-sm font-medium hg-text-main">Thông báo đẩy & Chuông cuộc gọi</div>
+                      <div className="text-xs hg-text-muted mt-0.5">
+                        Bật/tắt nhận thông báo và kiểm tra chuông màn hình khóa
                       </div>
                     </div>
                   </div>
-
-                  <div className="p-4 flex items-center justify-between gap-4">
-                    <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-xl bg-indigo-500/12 border border-indigo-400/25 flex items-center justify-center shrink-0 mt-0.5">
-                        <BellRing className="w-4 h-4 text-indigo-400" />
-                      </div>
-                      <div>
-                        <div className="text-sm font-medium hg-text-main">Thông báo đẩy & Chuông cuộc gọi</div>
-                        <div className="text-[11px] hg-text-muted mt-0.5">
-                          Bật/tắt nhận thông báo và kiểm tra chuông màn hình khóa
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={handleTestPush}
-                        className="h-8 px-3 rounded-lg hg-btn-secondary text-xs font-medium"
-                      >
-                        Gửi thử chuông
-                      </button>
-                      <ToggleSwitch checked={pushEnabled} onChange={handleTogglePush} />
-                    </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleTestPush}
+                      className="h-8 px-3.5 rounded-xl hg-btn-secondary text-xs font-medium"
+                    >
+                      Gửi thử chuông
+                    </button>
+                    <ToggleSwitch checked={pushEnabled} onChange={handleTogglePush} />
                   </div>
                 </div>
               </div>
 
               {/* Nhóm 2: Bảo mật tài khoản */}
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1 mb-2">
+              <div className="space-y-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted px-1">
                   Xác thực & Khóa ứng dụng
                 </div>
-                <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
+                <div className="rounded-2xl hg-group-card p-5 space-y-5">
                   {/* TOTP 2FA */}
-                  <div className="p-4 space-y-3">
+                  <div className="space-y-3">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-xl bg-amber-500/12 border border-amber-400/25 flex items-center justify-center shrink-0">
-                          <KeyRound className="w-4 h-4 text-amber-400" />
+                        <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.14] flex items-center justify-center shrink-0">
+                          <KeyRound className="w-4 h-4 hg-accent-text" />
                         </div>
                         <div>
                           <div className="flex items-center gap-2">
@@ -765,14 +766,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <span
                               className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${
                                 user.two_fa_enabled
-                                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-400/25"
+                                  ? "bg-emerald-500/12 text-emerald-300 border border-emerald-400/25"
                                   : "bg-white/[0.06] hg-text-muted"
                               }`}
                             >
                               {user.two_fa_enabled ? "Đang bật" : "Chưa bật"}
                             </span>
                           </div>
-                          <div className="text-[11px] hg-text-muted mt-0.5">
+                          <div className="text-xs hg-text-muted mt-0.5">
                             Bảo vệ tài khoản bằng mã OTP 6 số khi đăng nhập mới
                           </div>
                         </div>
@@ -784,7 +785,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             type="button"
                             disabled={twoFaBusy}
                             onClick={handleSetup2FA}
-                            className="h-8 px-3 rounded-lg hg-btn-secondary text-xs font-medium disabled:opacity-50"
+                            className="h-8 px-3.5 rounded-xl hg-btn-secondary text-xs font-medium disabled:opacity-50"
                           >
                             {user.two_fa_enabled ? "Tạo lại khóa" : "Thiết lập 2FA"}
                           </button>
@@ -796,7 +797,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 setShowDisable2FA((v) => !v);
                                 setDisable2faCode("");
                               }}
-                              className="h-8 px-3 rounded-lg text-xs font-medium text-rose-400 border border-rose-400/25 hover:bg-rose-500/10 transition disabled:opacity-50"
+                              className="h-8 px-3 rounded-xl text-xs font-medium text-rose-400 border border-rose-400/25 hover:bg-rose-500/10 transition disabled:opacity-50"
                             >
                               {showDisable2FA ? "Hủy" : "Tắt 2FA"}
                             </button>
@@ -808,7 +809,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {totpSecret && (
                       <div className="pl-11 space-y-2.5">
                         <p className="text-xs hg-text-muted">Nhập khóa bí mật này vào Google Authenticator / Authy:</p>
-                        <div className="p-2.5 rounded-xl hg-input font-mono text-xs text-amber-300 select-all break-all">
+                        <div className="p-2.5 rounded-xl hg-input font-mono text-xs hg-accent-text select-all break-all">
                           {totpSecret}
                         </div>
                         <div className="flex flex-wrap gap-2">
@@ -842,7 +843,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     )}
 
                     {showDisable2FA && Boolean(user.two_fa_enabled) && !totpSecret && (
-                      <div className="pl-11 space-y-2.5 pt-1 border-t border-white/[0.06]">
+                      <div className="pl-11 space-y-2.5 pt-2">
                         <p className="text-xs hg-text-muted">
                           Nhập mã OTP 6 số hiện tại từ ứng dụng xác thực để tắt bảo mật 2 lớp:
                         </p>
@@ -868,14 +869,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   {/* PIN khóa màn hình */}
-                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-xl bg-sky-500/12 border border-sky-400/25 flex items-center justify-center shrink-0">
-                        <Lock className="w-4 h-4 text-sky-400" />
+                      <div className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/[0.14] flex items-center justify-center shrink-0">
+                        <Lock className="w-4 h-4 hg-accent-text" />
                       </div>
                       <div>
                         <div className="text-sm font-medium hg-text-main">Mã PIN khóa màn hình (6 số)</div>
-                        <div className="text-[11px] hg-text-muted mt-0.5">Để trống và bấm Lưu để tắt khóa PIN</div>
+                        <div className="text-xs hg-text-muted mt-0.5">Để trống và bấm Lưu để tắt khóa PIN</div>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 pl-11 sm:pl-0">
@@ -885,12 +886,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         value={pinInput}
                         onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
                         placeholder="••••••"
-                        className="h-8 px-3 rounded-lg hg-input text-xs font-mono w-28 text-center tracking-widest"
+                        className="h-9 px-3 rounded-xl hg-input text-xs font-mono w-28 text-center tracking-widest"
                       />
                       <button
                         type="button"
                         onClick={handleSavePin}
-                        className="h-8 px-3.5 rounded-lg hg-btn-secondary text-xs font-medium shrink-0"
+                        className="h-9 px-3.5 rounded-xl hg-btn-secondary text-xs font-medium shrink-0"
                       >
                         Lưu PIN
                       </button>
@@ -900,8 +901,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {/* Nhóm 3: Thiết bị đang đăng nhập */}
-              <div>
-                <div className="flex items-center justify-between px-1 mb-2">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between px-1">
                   <span className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted flex items-center gap-1.5">
                     <Smartphone className="w-3.5 h-3.5" /> Thiết bị đang đăng nhập ({devices.length})
                   </span>
@@ -921,12 +922,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     const isCurrent = d.id === currentDeviceId || (d.raw_device_id && d.raw_device_id === getDeviceId());
                     const isRevokingThis = revokingId === d.id || revokingId === "__all__";
                     return (
-                      <div key={d.id} className="px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                      <div key={d.id} className="px-5 py-3.5 flex items-center justify-between gap-3 text-xs">
                         <div className="space-y-0.5 min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="font-medium hg-text-main truncate">{d.device_name}</span>
                             {isCurrent && (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 text-[10px] font-medium shrink-0">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-400/25 text-emerald-300 text-[10px] font-medium shrink-0">
                                 Thiết bị này
                               </span>
                             )}
@@ -953,8 +954,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {/* Nhóm 4: Người dùng đã chặn */}
-              <div>
-                <div className="flex items-center justify-between px-1 mb-2">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between px-1">
                   <span className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted flex items-center gap-1.5">
                     <Ban className="w-3.5 h-3.5 text-rose-400" /> Người dùng đã chặn ({blockedUsers.length})
                   </span>
@@ -962,19 +963,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     disabled={loadingBlocks}
                     onClick={() => loadBlockedUsers().catch(() => {})}
-                    className="text-[11px] font-medium text-indigo-400 hover:underline disabled:opacity-50"
+                    className="text-[11px] font-medium hg-accent-text hover:underline disabled:opacity-50"
                   >
                     {loadingBlocks ? "Đang tải..." : "Làm mới"}
                   </button>
                 </div>
                 <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
                   {blockedUsers.length === 0 ? (
-                    <div className="px-4 py-3.5 text-xs hg-text-muted">
+                    <div className="px-5 py-4 text-xs hg-text-muted">
                       {loadingBlocks ? "Đang tải danh sách đã chặn..." : "Bạn chưa chặn người dùng nào."}
                     </div>
                   ) : (
                     blockedUsers.map((b) => (
-                      <div key={b.user_id} className="px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                      <div key={b.user_id} className="px-5 py-3.5 flex items-center justify-between gap-3 text-xs">
                         <div className="min-w-0 space-y-0.5">
                           <div className="font-medium hg-text-main truncate">{b.display_name || "Người dùng"}</div>
                           <div className="text-[11px] hg-text-muted truncate">
@@ -985,7 +986,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="button"
                           disabled={unblockingId !== null}
                           onClick={() => handleUnblock(b)}
-                          className="h-7 px-3 rounded-lg hg-btn-secondary text-[11px] font-medium text-emerald-300 shrink-0 disabled:opacity-50"
+                          className="h-7 px-3 rounded-lg hg-btn-secondary text-[11px] font-medium shrink-0 disabled:opacity-50"
                         >
                           {unblockingId === b.user_id ? "Đang bỏ chặn..." : "Bỏ chặn"}
                         </button>
@@ -999,23 +1000,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Footer Legal + Actions */}
-        <div className="px-5 py-3.5 border-t border-white/[0.07] hg-glass-bar flex flex-wrap items-center justify-between gap-3">
+        <div className="px-6 py-3.5 border-t hg-glass-bar flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3 text-[11px] hg-text-muted">
             <span className="flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-indigo-400" /> Quy định:
+              <FileText className="w-3.5 h-3.5 hg-accent-text" /> Quy định:
             </span>
-            <button type="button" onClick={() => setLegalTab("privacy")} className="text-indigo-400 hover:underline font-medium">
+            <button type="button" onClick={() => setLegalTab("privacy")} className="hg-accent-text hover:underline font-medium">
               Chính sách bảo mật
             </button>
-            <button type="button" onClick={() => setLegalTab("terms")} className="text-indigo-400 hover:underline font-medium">
+            <button type="button" onClick={() => setLegalTab("terms")} className="hg-accent-text hover:underline font-medium">
               Điều khoản
             </button>
-            <button type="button" onClick={() => setLegalTab("tech")} className="text-indigo-400 hover:underline font-medium">
+            <button type="button" onClick={() => setLegalTab("tech")} className="hg-accent-text hover:underline font-medium">
               Công nghệ
             </button>
           </div>
 
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="flex items-center gap-2.5 ml-auto">
             <button
               type="button"
               onClick={onClose}

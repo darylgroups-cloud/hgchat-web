@@ -118,16 +118,16 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         mobileMenuOpen ? "flex" : "hidden"
       } md:flex flex-col w-full md:w-80 lg:w-[340px] border-r hg-sidebar shrink-0`}
     >
-      {/* Sidebar Header */}
-      <div className="px-4 py-3.5 border-b border-white/[0.06] flex items-center justify-between gap-2 hg-safe-top">
+      {/* Sidebar Header (Woven Carbon Accent Trim) */}
+      <div className="px-4 py-3.5 hg-carbon-header flex items-center justify-between gap-2 hg-safe-top">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="relative shrink-0">
+          <div className="relative shrink-0 p-0.5 rounded-xl hg-carbon-medallion">
             <img
               src="/logo.png"
               alt="HG CHAT"
-              className="w-9 h-9 rounded-xl border border-indigo-400/30 object-cover shadow-sm"
+              className="w-8 h-8 rounded-[10px] object-cover"
             />
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D0F16] absolute -bottom-0.5 -right-0.5" />
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0E1117] absolute -bottom-0.5 -right-0.5" />
           </div>
           <div className="min-w-0">
             <div className="font-extrabold text-[15px] tracking-tight hg-brand-gradient">HG CHAT</div>
@@ -155,9 +155,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       </div>
 
       {!pushReady && (
-        <div className="mx-3 mt-3 p-3 rounded-2xl bg-indigo-500/10 border border-indigo-400/25 text-xs space-y-2">
-          <div className="flex items-center gap-2 font-semibold text-indigo-300">
-            <Bell className="w-4 h-4 shrink-0" /> Bật chuông thông báo cuộc gọi & tin nhắn
+        <div className="mx-3 mt-3 p-3 rounded-2xl hg-group-card text-xs space-y-2">
+          <div className="flex items-center gap-2 font-semibold hg-text-main">
+            <Bell className="w-4 h-4 shrink-0 hg-accent-text" /> Bật chuông thông báo cuộc gọi & tin nhắn
           </div>
           {showIosPwaHint ? (
             <p className="text-[11px] hg-text-sub leading-relaxed">
@@ -186,7 +186,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             <MessageSquare className="w-3.5 h-3.5 shrink-0" />
             <span>Tin nhắn</span>
             {unreadDirectCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-indigo-500 text-white text-[10px] font-bold">
+              <span className="px-1.5 py-0.2 rounded-full hg-accent-badge text-[10px] font-bold">
                 {unreadDirectCount > 99 ? "99+" : unreadDirectCount}
               </span>
             )}
@@ -194,13 +194,13 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           <button
             onClick={() => setSidebarTab("groups")}
             className={`py-2 px-1.5 rounded-xl flex items-center justify-center gap-1.5 transition-all hg-press ${
-              sidebarTab === "groups" ? "hg-tab-active" : "hg-text-muted hover:hg-text-main"
+              sidebarTab === "groups" ? "hg-tab-active" : "hg-text-muted hover:hg-text-main border border-transparent"
             }`}
           >
             <Users className="w-3.5 h-3.5 shrink-0" />
             <span>Nhóm</span>
             {unreadGroupCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-indigo-500 text-white text-[10px] font-bold">
+              <span className="px-1.5 py-0.2 rounded-full hg-accent-badge text-[10px] font-bold">
                 {unreadGroupCount > 99 ? "99+" : unreadGroupCount}
               </span>
             )}
@@ -235,23 +235,23 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 />
               </div>
               {sidebarTab === "groups" && (
-                <div className="flex gap-2 pt-0.5">
+                <div className="flex items-center gap-2 pt-0.5">
                   <button
                     onClick={onOpenNewGroup}
-                    className="flex-1 py-1.5 px-2.5 rounded-xl hg-btn-secondary text-[11px] font-semibold text-indigo-300 flex items-center justify-center gap-1"
+                    className="h-9 px-3 rounded-xl hg-btn-secondary text-xs font-semibold hg-text-main flex items-center justify-center gap-1.5 shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" /> Tạo Nhóm
                   </button>
-                  <form onSubmit={onJoinByCode} className="flex gap-1 flex-1 hg-safe-bottom">
+                  <form onSubmit={onJoinByCode} className="flex items-center gap-1.5 flex-1 min-w-0">
                     <input
                       value={inviteCodeInput}
                       onChange={(e) => setInviteCodeInput(e.target.value)}
                       placeholder="Mã mời..."
-                      className="w-full px-2.5 py-1.5 rounded-xl hg-input text-[11px]"
+                      className="h-9 w-full min-w-0 px-3 rounded-xl hg-input text-xs"
                     />
                     <button
                       type="submit"
-                      className="px-2.5 py-1.5 rounded-xl hg-btn-primary text-[11px] font-semibold"
+                      className="h-9 px-3 rounded-xl hg-btn-primary text-xs font-semibold shrink-0"
                     >
                       Vào
                     </button>
@@ -300,10 +300,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                       }}
                       className="flex-1 min-w-0 px-3 py-2.5 text-left flex items-center gap-3"
                     >
-                      <div className="relative w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500/25 via-blue-500/20 to-purple-500/25 border border-white/[0.1] flex items-center justify-center font-bold text-sm text-indigo-200 shrink-0">
+                      <div className="relative w-10 h-10 rounded-full hg-avatar-surface flex items-center justify-center font-bold text-sm shrink-0">
                         {initial}
                         {Boolean(c.peer_online) && (
-                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D0F16] shadow-[0_0_8px_rgba(52,211,153,0.7)] absolute bottom-0 right-0" />
+                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#101216] absolute bottom-0 right-0" />
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
@@ -376,7 +376,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   <div key={u.id} className="p-2.5 rounded-2xl hg-group-card flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="text-xs font-semibold hg-text-main truncate">{u.display_name}</div>
-                      <div className="text-[11px] text-indigo-400 font-mono truncate">{u.username}</div>
+                      <div className="text-[11px] hg-accent-text font-mono truncate">{u.username}</div>
                     </div>
                     {friendIds.has(u.id) ? (
                       <button

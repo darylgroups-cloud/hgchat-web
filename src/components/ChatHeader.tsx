@@ -73,10 +73,10 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             <Menu className="w-4 h-4" />
           </button>
 
-          <div className="relative w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500/25 to-blue-500/25 border border-white/[0.1] flex items-center justify-center font-bold text-sm text-indigo-200 shrink-0">
+          <div className="relative w-9 h-9 rounded-full hg-avatar-surface flex items-center justify-center font-bold text-sm shrink-0">
             {(activeChat.title || "H").trim().charAt(0).toUpperCase()}
             {Boolean(activeChat.peer_online) && (
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D0F16] absolute bottom-0 right-0" />
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#101216] absolute bottom-0 right-0" />
             )}
           </div>
 
@@ -114,7 +114,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             </div>
             <div className="text-[11px] hg-text-muted flex items-center gap-2">
               {peerTypingName ? (
-                <span className="text-indigo-400 font-medium">{peerTypingName} đang nhập...</span>
+                <span className="hg-accent-text font-medium">{peerTypingName} đang nhập...</span>
               ) : (
                 <span>
                   {activeChat.peer_online ? (
@@ -130,7 +130,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
                     navigator.clipboard.writeText(activeChat.invite_code);
                     onNotice(`Đã sao chép mã mời: ${activeChat.invite_code}`);
                   }}
-                  className="hidden sm:flex text-indigo-400 hover:underline items-center gap-1"
+                  className="hidden sm:flex hg-accent-text hover:underline items-center gap-1"
                 >
                   <Copy className="w-3 h-3" /> {activeChat.invite_code}
                 </button>
@@ -162,14 +162,14 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           <button
             onClick={() => onStartCall(false)}
             title="Gọi thoại"
-            className="w-8 h-8 rounded-xl hg-btn-secondary flex items-center justify-center text-emerald-400 hover:bg-emerald-500/15 hover:border-emerald-400/30"
+            className="w-8 h-8 rounded-xl hg-btn-secondary flex items-center justify-center hg-text-sub hover:hg-accent-text"
           >
             <Phone className="w-4 h-4" />
           </button>
           <button
             onClick={() => onStartCall(true)}
             title="Gọi Video"
-            className="w-8 h-8 rounded-xl hg-btn-secondary flex items-center justify-center text-sky-400 hover:bg-sky-500/15 hover:border-sky-400/30"
+            className="w-8 h-8 rounded-xl hg-btn-secondary flex items-center justify-center hg-text-sub hover:hg-accent-text"
           >
             <Video className="w-4 h-4" />
           </button>
@@ -177,7 +177,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             type="button"
             onClick={onOpenRoomSearch}
             title="Tìm tin nhắn trong phòng"
-            className="w-8 h-8 rounded-xl hg-btn-secondary flex items-center justify-center hg-text-sub hover:text-indigo-400"
+            className="w-8 h-8 rounded-xl hg-btn-secondary flex items-center justify-center hg-text-sub hover:hg-accent-text"
           >
             <Search className="w-4 h-4" />
           </button>
@@ -188,7 +188,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             className={`w-8 h-8 rounded-xl flex items-center justify-center transition hg-press ${
               showRoomDrawer
                 ? "hg-btn-primary"
-                : "hg-btn-secondary hg-text-sub hover:text-indigo-400"
+                : "hg-btn-secondary hg-text-sub hover:hg-accent-text"
             }`}
           >
             <FolderOpen className="w-4 h-4" />

@@ -74,15 +74,15 @@ export const ChatMainArea: React.FC<ChatMainAreaProps> = ({
     >
       {!activeChat ? (
         <div className="flex-1 flex flex-col items-center justify-center text-center p-6">
-          <div className="hg-group-card rounded-3xl px-7 py-8 max-w-sm w-full flex flex-col items-center space-y-3.5">
-            <div className="w-16 h-16 rounded-3xl bg-black/35 border border-white/[0.1] flex items-center justify-center shadow-2xl">
+          <div className="hg-group-card rounded-3xl px-8 py-9 max-w-sm w-full flex flex-col items-center space-y-4">
+            <div className="w-16 h-16 rounded-3xl hg-carbon-medallion flex items-center justify-center">
               <img
                 src="/logo.png"
                 alt="HG CHAT"
-                className="w-12 h-12 rounded-2xl object-cover"
+                className="w-11 h-11 rounded-2xl object-cover"
               />
             </div>
-            <h2 className="text-lg font-extrabold hg-brand-gradient">Chào mừng đến với HG CHAT</h2>
+            <h2 className="text-lg font-extrabold tracking-tight hg-brand-gradient">Chào mừng đến với HG CHAT</h2>
             <p className="text-xs hg-text-sub max-w-xs leading-relaxed">
               Chọn một cuộc trò chuyện bên trái hoặc vào mục <strong>Danh bạ</strong> để tìm kiếm & kết bạn.
             </p>

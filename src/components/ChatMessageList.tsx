@@ -78,7 +78,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         className="flex-1 overflow-y-auto px-3 sm:px-6 pt-4 pb-2 space-y-2.5"
       >
         {loadingMoreMsgs && (
-          <div className="text-center text-[11px] text-indigo-400 py-1 animate-pulse">
+          <div className="text-center text-[11px] hg-accent-text py-1 animate-pulse">
             Đang tải thêm tin nhắn cũ...
           </div>
         )}
@@ -101,7 +101,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
               className={`flex flex-col ${isMine ? "items-end" : "items-start"} group animate-hg-msg`}
             >
               {!isMine && activeChat.chat_type !== "direct" && (
-                <span className="text-[11px] text-indigo-400 font-semibold mb-1 px-1.5">
+                <span className="text-[11px] hg-accent-text font-semibold mb-1 px-1.5">
                   {memberNameMap.get(m.sender_id) || "Thành viên"}
                 </span>
               )}
@@ -164,7 +164,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                             className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 transition hg-press ${
                               isMine
                                 ? "bg-white/20 hover:bg-white/30 text-white"
-                                : "hg-btn-secondary text-indigo-300"
+                                : "hg-btn-secondary hg-accent-text"
                             }`}
                           >
                             Gọi lại
@@ -217,7 +217,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                             <div className="text-xs font-semibold leading-snug line-clamp-2">
                               {loc ? loc.label : `Vị trí GPS: ${m.content}`}
                             </div>
-                            <div className="flex items-center justify-between text-[11px] text-indigo-300 font-medium pt-0.5">
+                            <div className="flex items-center justify-between text-[11px] hg-accent-text font-medium pt-0.5">
                               <span>Mở Google Maps & Chỉ đường</span>
                               <span>↗</span>
                             </div>
