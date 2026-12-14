@@ -19,9 +19,20 @@ export interface UserSettings {
 
 export interface DeviceSession {
   id: string;
+  raw_device_id?: string;
   device_name: string;
   is_2fa_verified: number;
   last_active: number;
+  ip_info?: string;
+}
+
+export interface BlockedUserItem {
+  user_id: string;
+  username: string;
+  display_name: string;
+  avatar_url: string;
+  reason?: string;
+  created_at: number;
 }
 
 export interface ContactItem {

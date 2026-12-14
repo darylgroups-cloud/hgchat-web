@@ -73,11 +73,20 @@ impl DurableObject for ChatRoom {
                 .and_then(|v| v.get("active_device_id"))
                 .and_then(|v| v.as_str())
                 .unwrap_or_default();
+            let revoked_dev = parsed
+                .as_ref()
+                .and_then(|v| v.get("revoked_device_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
 
             for sock in self.state.get_websockets() {
-                if ev_type == "session_kicked" && !active_dev.is_empty() {
+                if ev_type == "session_kicked" {
                     if let Ok(Some(peer)) = sock.deserialize_attachment::<WsSessionMeta>() {
-                        if peer.device_id == active_dev {
+                        if !revoked_dev.is_empty() {
+                            if !peer.device_id.is_empty() && peer.device_id != revoked_dev {
+                                continue;
+                            }
+                        } else if !active_dev.is_empty() && peer.device_id == active_dev {
                             continue;
                         }
                     }
@@ -243,29 +252,28 @@ impl DurableObject for ChatRoom {
                 let _ = ws.close(Some(1011), Some("DB unavailable"));
                 return Ok(());
             };
-            if sender.is_inbox {
-                let eff_dev = if !req_dev.is_empty() {
-                    req_dev
-                } else {
-                    sender.device_id.as_str()
-                };
-                if !eff_dev.is_empty() {
-                    let dev_key = format!("{}_{}", uid, eff_dev);
-                    if let Ok(stmt) = db
-                        .prepare("SELECT is_revoked FROM devices WHERE id = ?1")
-                        .bind(&[JsValue::from_str(&dev_key)])
-                    {
-                        if let Ok(Some(row)) = stmt.first::<Value>(None).await {
-                            let revoked =
-                                row.get("is_revoked").and_then(|v| v.as_i64()).unwrap_or(0);
-                            if revoked != 0 {
-                                let _ = ws.close(Some(4001), Some("SESSION_KICKED"));
-                                return Ok(());
-                            }
+            let eff_dev = if !req_dev.is_empty() {
+                req_dev
+            } else {
+                sender.device_id.as_str()
+            };
+            if !eff_dev.is_empty() {
+                let dev_key = format!("{}_{}", uid, eff_dev);
+                if let Ok(stmt) = db
+                    .prepare("SELECT is_revoked FROM devices WHERE id = ?1")
+                    .bind(&[JsValue::from_str(&dev_key)])
+                {
+                    if let Ok(Some(row)) = stmt.first::<Value>(None).await {
+                        let revoked =
+                            row.get("is_revoked").and_then(|v| v.as_i64()).unwrap_or(0);
+                        if revoked != 0 {
+                            let _ = ws.close(Some(4001), Some("SESSION_KICKED"));
+                            return Ok(());
                         }
                     }
                 }
-            } else {
+            }
+            if !sender.is_inbox {
                 let is_member = db
                     .prepare("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id = ?2")
                     .bind(&[JsValue::from_str(&sender.chat_id), JsValue::from_str(&uid)])?

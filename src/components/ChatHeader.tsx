@@ -196,16 +196,26 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
 
           {activeChat.chat_type === "direct" && activeChat.peer_user_id ? (
             <button
+              type="button"
               onClick={async () => {
-                await apiFetch("/api/safety/block", {
-                  method: "POST",
-                  body: JSON.stringify({
-                    target_user_id: activeChat.peer_user_id,
-                    kind: "block",
-                  }),
-                });
-                onNotice("Đã chặn người dùng này");
-                onReloadContacts();
+                const ok = window.confirm(
+                  `Bạn có chắc muốn chặn "${activeChat.title}"? Hai bên sẽ không thể nhắn tin hoặc gọi nhau cho đến khi bạn bỏ chặn trong Cài đặt.`
+                );
+                if (!ok) return;
+                try {
+                  await apiFetch("/api/safety/block", {
+                    method: "POST",
+                    body: JSON.stringify({
+                      target_user_id: activeChat.peer_user_id,
+                      kind: "block",
+                    }),
+                  });
+                  onNotice("Đã chặn người dùng này (có thể bỏ chặn trong Cài đặt → Bảo mật)");
+                  onReloadContacts();
+                  onReloadChats();
+                } catch (err) {
+                  onNotice(err instanceof Error ? err.message : "Không thể chặn người dùng này");
+                }
               }}
               title="Chặn liên hệ"
               className="w-8 h-8 rounded-xl hg-btn-secondary flex items-center justify-center text-rose-400 hover:bg-rose-500/15 hover:border-rose-400/30"

@@ -789,8 +789,8 @@ export function App() {
     const onKicked = () => {
       setCallState(null);
       setActiveChatId("");
-      setAuthError("Tài khoản của bạn vừa đăng nhập trên thiết bị khác. Phiên hiện tại đã đăng xuất.");
-      showNotice("Tài khoản đã đăng nhập trên thiết bị khác");
+      setAuthError("Phiên trên thiết bị này đã bị thu hồi từ xa. Vui lòng đăng nhập lại.");
+      showNotice("Thiết bị này đã bị đăng xuất từ xa");
     };
     window.addEventListener("hg-session-kicked", onKicked);
     return () => window.removeEventListener("hg-session-kicked", onKicked);
@@ -1226,6 +1226,9 @@ export function App() {
               setShowSettings(false);
             }}
             onRefresh={loadMe}
+            onReloadContacts={() => {
+              loadContacts().catch(() => {});
+            }}
           />
         )}
 

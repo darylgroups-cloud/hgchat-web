@@ -50,6 +50,10 @@ export function handleSessionKicked() {
   kickHandled = true;
   clearPendingClaim();
   localStorage.removeItem("hg_session_id");
+  localStorage.removeItem("hg_token");
+  try {
+    (window as unknown as { HgAndroid?: { onLogout?: () => void } }).HgAndroid?.onLogout?.();
+  } catch {}
   signOut(auth).catch(() => {});
   window.dispatchEvent(new CustomEvent("hg-session-kicked"));
 }
@@ -138,8 +142,13 @@ async function rawApiFetch<T = Record<string, unknown>>(
     const errStr = String(data.error || `Lỗi máy chủ (${res.status})`);
     if (res.status === 401 && errStr.includes("SESSION_KICKED")) {
       if (path !== "/api/session/claim" && localStorage.getItem(NEED_CLAIM_KEY) === "1") {
-        await ensureSessionClaimed().catch(() => {});
-        return rawApiFetch<T>(path, options);
+        try {
+          await ensureSessionClaimed();
+          return rawApiFetch<T>(path, options);
+        } catch {
+          handleSessionKicked();
+          throw new Error(errStr);
+        }
       }
       handleSessionKicked();
     }

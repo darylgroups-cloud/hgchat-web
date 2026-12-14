@@ -90,6 +90,11 @@ pub(super) struct SafetyBody {
 }
 
 #[derive(Deserialize)]
+pub(super) struct UnblockBody {
+    pub(super) target_user_id: String,
+}
+
+#[derive(Deserialize)]
 pub(super) struct PresignUploadBody {
     pub(super) chat_id: String,
     pub(super) file_name: String,

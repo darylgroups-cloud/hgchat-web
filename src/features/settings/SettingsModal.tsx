@@ -17,9 +17,10 @@ import {
   ShieldCheck,
   RefreshCw,
   Copy,
+  Ban,
 } from "lucide-react";
 import { LegalModal } from "../../components/LegalModal";
-import { DeviceSession, UserProfile, UserSettings } from "../../types/chat";
+import { BlockedUserItem, DeviceSession, UserProfile, UserSettings } from "../../types/chat";
 import { apiFetch } from "../../lib/api";
 import { isPushUserDisabled, sendTestPushNotification, subscribeWebPush, unsubscribeWebPush } from "../../lib/push";
 import { backupRoomKeysToCloudVault, ensureIdentityKeyPair, fetchCloudKeyVaultStatus, generateRecoveryKey, resetAllRoomRatchetAndKeys, restoreRoomKeysFromCloudVault } from "../../lib/e2ee";
@@ -33,6 +34,7 @@ interface SettingsModalProps {
   currentDeviceId: string;
   onClose: () => void;
   onRefresh: () => void;
+  onReloadContacts?: () => void;
 }
 
 const ToggleSwitch: React.FC<{ checked: boolean; onChange: (val: boolean) => void }> = ({ checked, onChange }) => (
@@ -62,6 +64,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   currentDeviceId,
   onClose,
   onRefresh,
+  onReloadContacts,
 }) => {
   const [tab, setTab] = useState<"profile" | "storage" | "security">("profile");
   const [displayName, setDisplayName] = useState(user.display_name);
@@ -85,10 +88,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const [totpSecret, setTotpSecret] = useState("");
   const [totpCode, setTotpCode] = useState("");
+  const [showDisable2FA, setShowDisable2FA] = useState(false);
+  const [disable2faCode, setDisable2faCode] = useState("");
+  const [twoFaBusy, setTwoFaBusy] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [blockedUsers, setBlockedUsers] = useState<BlockedUserItem[]>([]);
+  const [loadingBlocks, setLoadingBlocks] = useState(false);
+  const [unblockingId, setUnblockingId] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState(localStorage.getItem("rg_lock_pin") || "");
   const [notice, setNotice] = useState("");
   const [legalTab, setLegalTab] = useState<"privacy" | "terms" | "tech" | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const loadBlockedUsers = async () => {
+    setLoadingBlocks(true);
+    try {
+      const res = await apiFetch<{ blocks?: BlockedUserItem[] }>("/api/safety/blocks");
+      setBlockedUsers(Array.isArray(res.blocks) ? res.blocks : []);
+    } catch {
+      setBlockedUsers([]);
+    } finally {
+      setLoadingBlocks(false);
+    }
+  };
 
   useEffect(() => {
     ensureIdentityKeyPair().catch(() => {});
@@ -103,6 +125,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setVaultRoomCount(st.roomCount);
       })
       .catch(() => {});
+    loadBlockedUsers().catch(() => {});
   }, []);
 
   const handleThemeChange = (mode: ThemeMode) => {
@@ -188,19 +211,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleSetup2FA = async () => {
+    setTwoFaBusy(true);
     try {
       const res = await apiFetch<{ secret: string }>("/api/2fa/setup", { method: "POST" });
+      setShowDisable2FA(false);
+      setDisable2faCode("");
       setTotpSecret(res.secret);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Lỗi tạo khóa 2FA");
+    } finally {
+      setTwoFaBusy(false);
     }
   };
 
   const handleEnable2FA = async () => {
+    if (totpCode.trim().length !== 6) {
+      setNotice("Vui lòng nhập đủ 6 chữ số mã 2FA");
+      return;
+    }
+    setTwoFaBusy(true);
     try {
       await apiFetch("/api/2fa/verify", {
         method: "POST",
-        body: JSON.stringify({ code: totpCode }),
+        body: JSON.stringify({ code: totpCode.trim() }),
       });
       setTotpSecret("");
       setTotpCode("");
@@ -208,19 +241,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onRefresh();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Mã xác nhận 2FA sai");
+    } finally {
+      setTwoFaBusy(false);
     }
   };
 
-  const handleRevoke = async (deviceId?: string, allOthers?: boolean) => {
+  const handleDisable2FA = async () => {
+    if (disable2faCode.trim().length !== 6) {
+      setNotice("Vui lòng nhập đủ 6 chữ số OTP hiện tại để tắt 2FA");
+      return;
+    }
+    setTwoFaBusy(true);
+    try {
+      await apiFetch("/api/2fa/disable", {
+        method: "POST",
+        body: JSON.stringify({ code: disable2faCode.trim() }),
+      });
+      setShowDisable2FA(false);
+      setDisable2faCode("");
+      setTotpSecret("");
+      setNotice("Đã tắt bảo mật 2 lớp (2FA) trên tài khoản");
+      onRefresh();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Không thể tắt 2FA (kiểm tra lại mã 6 số)");
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
+
+  const handleRevoke = async (deviceId?: string, allOthers?: boolean, deviceName?: string) => {
+    if (revokingId) return;
+    const confirmMsg = allOthers
+      ? "Đăng xuất và thu hồi toàn bộ các thiết bị khác ngay lập tức?"
+      : `Thu hồi phiên thiết bị "${deviceName || deviceId}"? Thiết bị đó sẽ bị đăng xuất ngay.`;
+    if (!window.confirm(confirmMsg)) return;
+    const key = allOthers ? "__all__" : (deviceId || "__one__");
+    setRevokingId(key);
     try {
       await apiFetch("/api/devices/revoke", {
         method: "POST",
         body: JSON.stringify({ device_id: deviceId, all_others: allOthers }),
       });
-      setNotice("Đã thu hồi phiên thiết bị");
-      onRefresh();
+      setNotice(allOthers ? "Đã thu hồi toàn bộ thiết bị khác" : "Đã thu hồi phiên thiết bị");
+      await Promise.resolve(onRefresh());
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Lỗi thu hồi thiết bị");
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
+  const handleUnblock = async (target: BlockedUserItem) => {
+    if (unblockingId) return;
+    setUnblockingId(target.user_id);
+    try {
+      await apiFetch("/api/safety/unblock", {
+        method: "POST",
+        body: JSON.stringify({ target_user_id: target.user_id }),
+      });
+      setBlockedUsers((prev) => prev.filter((u) => u.user_id !== target.user_id));
+      setNotice(`Đã bỏ chặn ${target.display_name || target.username || "người dùng"}`);
+      onRefresh();
+      onReloadContacts?.();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Không thể bỏ chặn người dùng này");
+    } finally {
+      setUnblockingId(null);
     }
   };
 
@@ -693,13 +779,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
 
                       {!totpSecret && (
-                        <button
-                          type="button"
-                          onClick={handleSetup2FA}
-                          className="h-8 px-3.5 rounded-lg hg-btn-secondary text-xs font-medium shrink-0"
-                        >
-                          {user.two_fa_enabled ? "Tạo lại khóa" : "Thiết lập 2FA"}
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={twoFaBusy}
+                            onClick={handleSetup2FA}
+                            className="h-8 px-3 rounded-lg hg-btn-secondary text-xs font-medium disabled:opacity-50"
+                          >
+                            {user.two_fa_enabled ? "Tạo lại khóa" : "Thiết lập 2FA"}
+                          </button>
+                          {Boolean(user.two_fa_enabled) && (
+                            <button
+                              type="button"
+                              disabled={twoFaBusy}
+                              onClick={() => {
+                                setShowDisable2FA((v) => !v);
+                                setDisable2faCode("");
+                              }}
+                              className="h-8 px-3 rounded-lg text-xs font-medium text-rose-400 border border-rose-400/25 hover:bg-rose-500/10 transition disabled:opacity-50"
+                            >
+                              {showDisable2FA ? "Hủy" : "Tắt 2FA"}
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -709,7 +811,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <div className="p-2.5 rounded-xl hg-input font-mono text-xs text-amber-300 select-all break-all">
                           {totpSecret}
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
                           <input
                             maxLength={6}
                             value={totpCode}
@@ -719,10 +821,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           />
                           <button
                             type="button"
+                            disabled={twoFaBusy}
                             onClick={handleEnable2FA}
-                            className="h-9 px-4 rounded-xl hg-btn-primary text-xs font-semibold"
+                            className="h-9 px-4 rounded-xl hg-btn-primary text-xs font-semibold disabled:opacity-50"
                           >
                             Kích hoạt
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTotpSecret("");
+                              setTotpCode("");
+                            }}
+                            className="h-9 px-3 rounded-xl hg-btn-secondary text-xs font-medium"
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {showDisable2FA && Boolean(user.two_fa_enabled) && !totpSecret && (
+                      <div className="pl-11 space-y-2.5 pt-1 border-t border-white/[0.06]">
+                        <p className="text-xs hg-text-muted">
+                          Nhập mã OTP 6 số hiện tại từ ứng dụng xác thực để tắt bảo mật 2 lớp:
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            maxLength={6}
+                            value={disable2faCode}
+                            onChange={(e) => setDisable2faCode(e.target.value.replace(/\D/g, ""))}
+                            placeholder="Mã 6 số"
+                            className="h-9 px-3 rounded-xl hg-input text-xs font-mono w-32"
+                          />
+                          <button
+                            type="button"
+                            disabled={twoFaBusy}
+                            onClick={handleDisable2FA}
+                            className="h-9 px-4 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-200 hover:bg-rose-500/30 text-xs font-semibold disabled:opacity-50"
+                          >
+                            {twoFaBusy ? "Đang tắt..." : "Xác nhận tắt 2FA"}
                           </button>
                         </div>
                       </div>
@@ -770,41 +908,90 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {devices.length > 1 && (
                     <button
                       type="button"
+                      disabled={revokingId !== null}
                       onClick={() => handleRevoke(undefined, true)}
-                      className="text-[11px] font-medium text-rose-400 hover:underline"
+                      className="text-[11px] font-medium text-rose-400 hover:underline disabled:opacity-50"
                     >
-                      Đăng xuất tất cả thiết bị khác
+                      {revokingId === "__all__" ? "Đang đăng xuất..." : "Đăng xuất tất cả thiết bị khác"}
                     </button>
                   )}
                 </div>
                 <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
-                  {devices.map((d) => (
-                    <div key={d.id} className="px-4 py-3 flex items-center justify-between gap-3 text-xs">
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium hg-text-main truncate">{d.device_name}</span>
-                          {d.id === currentDeviceId && (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 text-[10px] font-medium shrink-0">
-                              Thiết bị này
-                            </span>
-                          )}
+                  {devices.map((d) => {
+                    const isCurrent = d.id === currentDeviceId || (d.raw_device_id && d.raw_device_id === getDeviceId());
+                    const isRevokingThis = revokingId === d.id || revokingId === "__all__";
+                    return (
+                      <div key={d.id} className="px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium hg-text-main truncate">{d.device_name}</span>
+                            {isCurrent && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 text-[10px] font-medium shrink-0">
+                                Thiết bị này
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] hg-text-muted truncate">
+                            {(d.ip_info || "Vị trí đang cập nhật")} • Hoạt động:{" "}
+                            {new Date(d.last_active || Date.now()).toLocaleString("vi-VN")}
+                          </div>
                         </div>
-                        <div className="text-[11px] hg-text-muted truncate">
-                          {((d as unknown as { ip_info?: string }).ip_info || "Vị trí đang cập nhật")} • Hoạt động:{" "}
-                          {new Date(d.last_active || Date.now()).toLocaleString("vi-VN")}
-                        </div>
+                        {!isCurrent && (
+                          <button
+                            type="button"
+                            disabled={revokingId !== null}
+                            onClick={() => handleRevoke(d.id, false, d.device_name)}
+                            className="h-7 px-2.5 rounded-lg text-[11px] font-medium text-rose-400 hover:bg-rose-500/10 transition shrink-0 disabled:opacity-50"
+                          >
+                            {isRevokingThis ? "Đang thu hồi..." : "Thu hồi"}
+                          </button>
+                        )}
                       </div>
-                      {d.id !== currentDeviceId && (
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Nhóm 4: Người dùng đã chặn */}
+              <div>
+                <div className="flex items-center justify-between px-1 mb-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider hg-text-muted flex items-center gap-1.5">
+                    <Ban className="w-3.5 h-3.5 text-rose-400" /> Người dùng đã chặn ({blockedUsers.length})
+                  </span>
+                  <button
+                    type="button"
+                    disabled={loadingBlocks}
+                    onClick={() => loadBlockedUsers().catch(() => {})}
+                    className="text-[11px] font-medium text-indigo-400 hover:underline disabled:opacity-50"
+                  >
+                    {loadingBlocks ? "Đang tải..." : "Làm mới"}
+                  </button>
+                </div>
+                <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
+                  {blockedUsers.length === 0 ? (
+                    <div className="px-4 py-3.5 text-xs hg-text-muted">
+                      {loadingBlocks ? "Đang tải danh sách đã chặn..." : "Bạn chưa chặn người dùng nào."}
+                    </div>
+                  ) : (
+                    blockedUsers.map((b) => (
+                      <div key={b.user_id} className="px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="font-medium hg-text-main truncate">{b.display_name || "Người dùng"}</div>
+                          <div className="text-[11px] hg-text-muted truncate">
+                            {b.username || b.user_id} • Chặn lúc {new Date(b.created_at || Date.now()).toLocaleString("vi-VN")}
+                          </div>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => handleRevoke(d.id, false)}
-                          className="h-7 px-2.5 rounded-lg text-[11px] font-medium text-rose-400 hover:bg-rose-500/10 transition shrink-0"
+                          disabled={unblockingId !== null}
+                          onClick={() => handleUnblock(b)}
+                          className="h-7 px-3 rounded-lg hg-btn-secondary text-[11px] font-medium text-emerald-300 shrink-0 disabled:opacity-50"
                         >
-                          Thu hồi
+                          {unblockingId === b.user_id ? "Đang bỏ chặn..." : "Bỏ chặn"}
                         </button>
-                      )}
-                    </div>
-                  ))}
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             </div>

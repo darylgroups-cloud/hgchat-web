@@ -91,11 +91,74 @@ pub(super) async fn handle(
         );
     }
 
+    if method == Method::Get && path == "/api/safety/blocks" {
+        let rows = db
+            .prepare(
+                "SELECT b.target_user_id AS user_id, COALESCE(u.username, '') AS username, COALESCE(u.display_name, 'Nguoi dung') AS display_name, COALESCE(u.avatar_url, '') AS avatar_url, MAX(b.reason) AS reason, MAX(b.created_at) AS created_at FROM blocks_reports b LEFT JOIN users u ON u.id = b.target_user_id WHERE b.reporter_id = ?1 AND b.kind = 'block' AND b.target_user_id != '' GROUP BY b.target_user_id, u.username, u.display_name, u.avatar_url ORDER BY MAX(b.created_at) DESC",
+            )
+            .bind(&[JsValue::from_str(&ctx.user.id)])?
+            .all()
+            .await?
+            .results::<Value>()?;
+        return json_ok(&serde_json::json!({ "ok": true, "blocks": rows }), origin);
+    }
+
+    if (method == Method::Post && path == "/api/safety/unblock")
+        || (method == Method::Delete && path == "/api/safety/block")
+    {
+        let Ok(body) = req.json::<UnblockBody>().await else {
+            return json_err(400, "Du lieu bo chan khong hop le", origin);
+        };
+        let target_uid = body.target_user_id.trim();
+        if target_uid.is_empty() {
+            return json_err(400, "Thieu target_user_id", origin);
+        }
+        db.prepare(
+            "DELETE FROM blocks_reports WHERE reporter_id = ?1 AND target_user_id = ?2 AND kind = 'block'",
+        )
+        .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(target_uid)])?
+        .run()
+        .await?;
+        return json_ok(&serde_json::json!({ "ok": true }), origin);
+    }
+
     if method == Method::Post && path == "/api/safety/block" {
         let Ok(body) = req.json::<SafetyBody>().await else {
             return json_err(400, "Du lieu bao cao loi", origin);
         };
-        let target_uid = body.target_user_id.unwrap_or_default();
+        let target_uid = body.target_user_id.unwrap_or_default().trim().to_string();
+        if body.kind == "block" {
+            if target_uid.is_empty() || target_uid == ctx.user.id {
+                return json_err(400, "Khong the chan tai khoan nay", origin);
+            }
+            let already_blocked = db
+                .prepare("SELECT id FROM blocks_reports WHERE reporter_id = ?1 AND target_user_id = ?2 AND kind = 'block' LIMIT 1")
+                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(&target_uid)])?
+                .first::<Value>(None)
+                .await?
+                .is_some();
+            if !already_blocked {
+                let id = gen_id("saf");
+                db.prepare("INSERT INTO blocks_reports (id, reporter_id, target_user_id, target_msg_id, kind, reason, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+                    .bind(&[
+                        JsValue::from_str(&id),
+                        JsValue::from_str(&ctx.user.id),
+                        JsValue::from_str(&target_uid),
+                        JsValue::from_str(&body.target_msg_id.unwrap_or_default()),
+                        JsValue::from_str(&body.kind),
+                        JsValue::from_str(&body.reason.unwrap_or_default()),
+                        JsValue::from_f64(now as f64),
+                    ])?
+                    .run()
+                    .await?;
+            }
+            let _ = db
+                .prepare("DELETE FROM contacts WHERE (owner_id = ?1 AND contact_user_id = ?2) OR (owner_id = ?2 AND contact_user_id = ?1)")
+                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(&target_uid)])?
+                .run()
+                .await;
+            return json_ok(&serde_json::json!({ "ok": true }), origin);
+        }
         let id = gen_id("saf");
         db.prepare("INSERT INTO blocks_reports (id, reporter_id, target_user_id, target_msg_id, kind, reason, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
             .bind(&[
@@ -109,13 +172,6 @@ pub(super) async fn handle(
             ])?
             .run()
             .await?;
-        if body.kind == "block" && !target_uid.is_empty() {
-            let _ = db
-                .prepare("DELETE FROM contacts WHERE (owner_id = ?1 AND contact_user_id = ?2) OR (owner_id = ?2 AND contact_user_id = ?1)")
-                .bind(&[JsValue::from_str(&ctx.user.id), JsValue::from_str(&target_uid)])?
-                .run()
-                .await;
-        }
         return json_ok(&serde_json::json!({ "ok": true }), origin);
     }
 

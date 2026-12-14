@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { apiFetch, ensureSessionClaimed, getDeviceId, resolveActiveAuthToken } from "../lib/api";
+import { apiFetch, ensureSessionClaimed, getDeviceId, handleSessionKicked, resolveActiveAuthToken } from "../lib/api";
 import { formatMessagePreview, getWsBaseUrl, notifyAndroidCallCleanup, parseCallRecord } from "../lib/appHelpers";
 import { forceStopAllCallAudio } from "../lib/callTones";
 import {
@@ -320,9 +320,21 @@ export function useChatRealtime(params: UseChatRealtimeParams) {
           (window as unknown as { HgAndroid?: { setAuthToken?: (t: string) => void } }).HgAndroid?.setAuthToken?.(token);
         } catch {}
         if (cancelled) return;
+        const isThisDeviceKicked = (pkt: { revoked_device_id?: string; active_device_id?: string }) => {
+          const myDev = getDeviceId();
+          if (pkt.revoked_device_id) return pkt.revoked_device_id === myDev;
+          if (pkt.active_device_id) return pkt.active_device_id !== myDev;
+          return true;
+        };
         const sock = new HgProtoSocket(
           `${getWsBaseUrl()}/ws/inbox?uid=${encodeURIComponent(me.id)}&device_id=${encodeURIComponent(getDeviceId())}`,
           async (pkt) => {
+            if (pkt.type === "session_kicked" && isThisDeviceKicked(pkt)) {
+              cancelled = true;
+              sock.close();
+              handleSessionKicked();
+              return;
+            }
             if (pkt.type === "e2ee_key_rotation" && pkt.chat_id) {
               rotateRoomKeyForChat(pkt.chat_id)
                 .then(() => {
@@ -442,7 +454,12 @@ export function useChatRealtime(params: UseChatRealtimeParams) {
               }
             }
           },
-          () => {
+          (ev) => {
+            if (ev?.code === 4001 && String(ev.reason || "").toLowerCase().includes("session_kicked")) {
+              cancelled = true;
+              handleSessionKicked();
+              return;
+            }
             if (!cancelled) {
               retryTimer = window.setTimeout(connectInbox, 1200);
             }
@@ -509,6 +526,20 @@ export function useChatRealtime(params: UseChatRealtimeParams) {
         const sock = new HgProtoSocket(
           `${getWsBaseUrl()}/ws/chat/${encodeURIComponent(activeChatId)}`,
           async (pkt) => {
+            if (pkt.type === "session_kicked") {
+              const myDev = getDeviceId();
+              const kicked = pkt.revoked_device_id
+                ? pkt.revoked_device_id === myDev
+                : pkt.active_device_id
+                ? pkt.active_device_id !== myDev
+                : true;
+              if (kicked) {
+                cancelled = true;
+                sock.close();
+                handleSessionKicked();
+                return;
+              }
+            }
             if (pkt.type === "chat_message" && pkt.message) {
               const decMsg = await decryptChatMessage(activeChatId, pkt.message);
               upsertCachedMessage(decMsg).catch(() => {});
@@ -665,7 +696,12 @@ export function useChatRealtime(params: UseChatRealtimeParams) {
               setCallSignals((prev) => [...prev, { id: nextId, payload: pkt }]);
             }
           },
-          () => {
+          (ev) => {
+            if (ev?.code === 4001 && String(ev.reason || "").toLowerCase().includes("session_kicked")) {
+              cancelled = true;
+              handleSessionKicked();
+              return;
+            }
             if (!cancelled) {
               const fastUntil = (window as unknown as { __hgFastReconnectUntil?: number }).__hgFastReconnectUntil || 0;
               retryTimer = window.setTimeout(connectRoom, Date.now() < fastUntil ? 100 : 1000);

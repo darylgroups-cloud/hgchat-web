@@ -21,6 +21,8 @@ struct JwtClaims {
     aud: String,
     iss: String,
     exp: i64,
+    #[serde(default)]
+    auth_time: i64,
     email: Option<String>,
     name: Option<String>,
     picture: Option<String>,
@@ -46,6 +48,15 @@ pub async fn verify_firebase_token(
     token: &str,
     project_id: &str,
 ) -> std::result::Result<(String, String, String, String), String> {
+    let (uid, email, name, picture, _auth_time) =
+        verify_firebase_token_with_auth_time(token, project_id).await?;
+    Ok((uid, email, name, picture))
+}
+
+pub async fn verify_firebase_token_with_auth_time(
+    token: &str,
+    project_id: &str,
+) -> std::result::Result<(String, String, String, String, i64), String> {
     let parts: Vec<&str> = token.split('.').collect();
     if parts.len() != 3 {
         return Err("Token sai dinh dang JWT".into());
@@ -130,6 +141,7 @@ pub async fn verify_firebase_token(
         claims.email.unwrap_or_default(),
         claims.name.unwrap_or_else(|| "Thanh vien Rustgram".into()),
         claims.picture.unwrap_or_default(),
+        claims.auth_time,
     ))
 }
 
@@ -147,7 +159,8 @@ pub async fn authenticate(req: &Request, env: &Env) -> std::result::Result<AuthC
         .var("FIREBASE_PROJECT_ID")
         .map(|v| v.to_string())
         .map_err(|_| "Thieu FIREBASE_PROJECT_ID")?;
-    let (uid, email, name, picture) = verify_firebase_token(token, &project_id).await?;
+    let (uid, email, name, picture, auth_time) =
+        verify_firebase_token_with_auth_time(token, &project_id).await?;
 
     let db = env.d1("DB").map_err(|e| e.to_string())?;
     let now = now_ms();
@@ -280,34 +293,41 @@ pub async fn authenticate(req: &Request, env: &Env) -> std::result::Result<AuthC
 
     let requires_2fa = match dev_opt {
         Some(d) => {
-            if d.is_revoked != 0 && !is_claim_endpoint && req_path != "/api/session/logout" {
-                return Err("SESSION_KICKED: Thiet bi nay da bi dang xuat tu xa".into());
-            }
-            if d.is_revoked != 0 && is_claim_endpoint {
-                let _ = db
-                    .prepare("UPDATE devices SET is_revoked = 0, device_name = ?1, last_active = ?2 WHERE id = ?3")
+            if d.is_revoked != 0 && req_path != "/api/session/logout" {
+                let revoked_sec = d.last_active / 1000;
+                if !is_claim_endpoint || auth_time <= revoked_sec {
+                    return Err("SESSION_KICKED: Thiet bi nay da bi dang xuat tu xa".into());
+                }
+                let verified_flag = if user.two_fa_enabled != 0 { 0.0 } else { 1.0 };
+                db.prepare("UPDATE devices SET is_revoked = 0, is_2fa_verified = ?1, device_name = ?2, last_active = ?3, ip_info = CASE WHEN ?4 != '' THEN ?4 ELSE COALESCE(ip_info, '') END WHERE id = ?5")
                     .bind(&[
+                        JsValue::from_f64(verified_flag),
                         JsValue::from_str(&device_name),
-                        JsValue::from_f64(now as f64),
-                        JsValue::from_str(&dev_key),
-                    ])
-                    .map_err(|e| e.to_string())?
-                    .run()
-                    .await;
-            } else {
-                let _ = db
-                    .prepare("UPDATE devices SET last_active = ?1, ip_info = CASE WHEN ?2 != '' THEN ?2 ELSE COALESCE(ip_info, '') END, device_name = CASE WHEN ?3 != '' AND ?3 != 'Trình duyệt Web' THEN ?3 ELSE device_name END WHERE id = ?4")
-                    .bind(&[
                         JsValue::from_f64(now as f64),
                         JsValue::from_str(&ip_info),
-                        JsValue::from_str(&device_name),
                         JsValue::from_str(&dev_key),
                     ])
                     .map_err(|e| e.to_string())?
                     .run()
-                    .await;
+                    .await
+                    .map_err(|e| e.to_string())?;
+                user.two_fa_enabled != 0
+            } else {
+                if req_path != "/api/session/logout" {
+                    let _ = db
+                        .prepare("UPDATE devices SET last_active = ?1, ip_info = CASE WHEN ?2 != '' THEN ?2 ELSE COALESCE(ip_info, '') END, device_name = CASE WHEN ?3 != '' AND ?3 != 'Trình duyệt Web' THEN ?3 ELSE device_name END WHERE id = ?4")
+                        .bind(&[
+                            JsValue::from_f64(now as f64),
+                            JsValue::from_str(&ip_info),
+                            JsValue::from_str(&device_name),
+                            JsValue::from_str(&dev_key),
+                        ])
+                        .map_err(|e| e.to_string())?
+                        .run()
+                        .await;
+                }
+                user.two_fa_enabled != 0 && d.is_2fa_verified == 0
             }
-            user.two_fa_enabled != 0 && d.is_2fa_verified == 0
         }
         None => {
             let verified_flag = if user.two_fa_enabled != 0 { 0.0 } else { 1.0 };

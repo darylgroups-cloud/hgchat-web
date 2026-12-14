@@ -120,7 +120,7 @@ export class HgProtoSocket {
   constructor(
     url: string,
     onPacket: (pkt: any) => void,
-    onClose?: () => void,
+    onClose?: (ev?: CloseEvent) => void,
     getAuthPayload?: () => Promise<Record<string, unknown> | null>
   ) {
     this.ws = new WebSocket(url);
@@ -173,12 +173,12 @@ export class HgProtoSocket {
       onPacket(unpacked.data);
     };
 
-    this.ws.onclose = () => {
+    this.ws.onclose = (ev) => {
       if (this.pingTimer) window.clearInterval(this.pingTimer);
       this.session?.close();
       this.session = null;
       this.authed = false;
-      onClose?.();
+      onClose?.(ev);
     };
   }
 

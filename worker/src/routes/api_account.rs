@@ -190,12 +190,31 @@ pub(super) async fn handle(
             .bind(&[JsValue::from_str(&ctx.user.id)])?
             .first::<UserSettingsRow>(None)
             .await?;
-        let devices = db
+        let devices_raw = db
             .prepare("SELECT id, user_id, device_name, is_2fa_verified, is_revoked, last_active, created_at, COALESCE(ip_info, '') AS ip_info FROM devices WHERE user_id = ?1 AND is_revoked = 0 ORDER BY last_active DESC")
             .bind(&[JsValue::from_str(&ctx.user.id)])?
             .all()
             .await?
             .results::<Value>()?;
+        let user_prefix = format!("{}_", ctx.user.id);
+        let devices: Vec<Value> = devices_raw
+            .into_iter()
+            .map(|mut d| {
+                if let Some(obj) = d.as_object_mut() {
+                    let full_id = obj
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    let raw_id = full_id
+                        .strip_prefix(&user_prefix)
+                        .unwrap_or(&full_id)
+                        .to_string();
+                    obj.insert("raw_device_id".to_string(), Value::String(raw_id));
+                }
+                d
+            })
+            .collect();
         let mut safe_user = ctx.user.clone();
         safe_user.two_fa_secret = String::new();
         return json_ok(
@@ -205,6 +224,7 @@ pub(super) async fn handle(
                 "settings": settings,
                 "requires_2fa": ctx.requires_2fa,
                 "current_device_id": ctx.device_id,
+                "current_raw_device_id": ctx.raw_device_id,
                 "devices": devices
             }),
             origin,
@@ -247,6 +267,36 @@ pub(super) async fn handle(
         return json_ok(&serde_json::json!({ "ok": true }), origin);
     }
 
+    if method == Method::Post && path == "/api/2fa/disable" {
+        if !check_global_rate_limit(&db, &format!("2fa:disable:{}", ctx.user.id), 6, 300_000).await {
+            return json_err(
+                429,
+                "Nhap sai qua nhieu lan, khoa thu tat 2FA trong 5 phut",
+                origin,
+            );
+        }
+        let Ok(body) = req.json::<Verify2FaBody>().await else {
+            return json_err(400, "Du lieu khong hop le", origin);
+        };
+        if ctx.user.two_fa_enabled == 0 {
+            return json_err(400, "2FA chua duoc bat tren tai khoan nay", origin);
+        }
+        if ctx.user.two_fa_secret.is_empty()
+            || !verify_totp_code(&ctx.user.two_fa_secret, &body.code)
+        {
+            return json_err(400, "Ma 2FA 6 so khong chinh xac", origin);
+        }
+        db.prepare("UPDATE users SET two_fa_enabled = 0, two_fa_secret = '' WHERE id = ?1")
+            .bind(&[JsValue::from_str(&ctx.user.id)])?
+            .run()
+            .await?;
+        db.prepare("UPDATE devices SET is_2fa_verified = 1 WHERE user_id = ?1")
+            .bind(&[JsValue::from_str(&ctx.user.id)])?
+            .run()
+            .await?;
+        return json_ok(&serde_json::json!({ "ok": true }), origin);
+    }
+
     if method == Method::Post && path == "/api/devices/revoke" {
         let Ok(body) = req.json::<RevokeDeviceBody>().await else {
             return json_err(400, "Du lieu khong hop le", origin);
@@ -256,8 +306,9 @@ pub(super) async fn handle(
         let mut rotated = false;
 
         if body.all_others.unwrap_or(false) {
-            db.prepare("UPDATE devices SET is_revoked = 1 WHERE user_id = ?1 AND id != ?2")
+            db.prepare("UPDATE devices SET is_revoked = 1, last_active = ?1 WHERE user_id = ?2 AND id != ?3")
                 .bind(&[
+                    JsValue::from_f64(now as f64),
                     JsValue::from_str(&ctx.user.id),
                     JsValue::from_str(&ctx.device_id),
                 ])?
@@ -295,9 +346,10 @@ pub(super) async fn handle(
                 format!("{}_{}", ctx.user.id, target_dev)
             };
             db.prepare(
-                "UPDATE devices SET is_revoked = 1 WHERE user_id = ?1 AND (id = ?2 OR id = ?3)",
+                "UPDATE devices SET is_revoked = 1, last_active = ?1 WHERE user_id = ?2 AND (id = ?3 OR id = ?4)",
             )
             .bind(&[
+                JsValue::from_f64(now as f64),
                 JsValue::from_str(&ctx.user.id),
                 JsValue::from_str(&full_target),
                 JsValue::from_str(raw_target),
