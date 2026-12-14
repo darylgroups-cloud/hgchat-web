@@ -256,17 +256,42 @@ pub(super) fn sanitize_retention(days: i64) -> i64 {
     }
 }
 
+#[allow(dead_code)]
 pub(super) async fn is_blocked_between(
     db: &D1Database,
     user_a: &str,
     user_b: &str,
 ) -> Result<bool> {
-    let hit = db
-        .prepare("SELECT id FROM blocks_reports WHERE kind = 'block' AND ((reporter_id = ?1 AND target_user_id = ?2) OR (reporter_id = ?2 AND target_user_id = ?1)) LIMIT 1")
-        .bind(&[JsValue::from_str(user_a), JsValue::from_str(user_b)])?
-        .first::<Value>(None)
-        .await?;
-    Ok(hit.is_some())
+    Ok(block_error_for_action(db, user_a, user_b, "thực hiện").await?.is_some())
+}
+
+pub(super) async fn block_error_for_action(
+    db: &D1Database,
+    sender_id: &str,
+    target_id: &str,
+    action: &str,
+) -> Result<Option<String>> {
+    let rows = db
+        .prepare("SELECT reporter_id FROM blocks_reports WHERE kind = 'block' AND ((reporter_id = ?1 AND target_user_id = ?2) OR (reporter_id = ?2 AND target_user_id = ?1))")
+        .bind(&[JsValue::from_str(sender_id), JsValue::from_str(target_id)])?
+        .all()
+        .await?
+        .results::<Value>()?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let sender_blocked = rows
+        .iter()
+        .any(|r| r.get("reporter_id").and_then(|v| v.as_str()) == Some(sender_id));
+    if sender_blocked {
+        Ok(Some(format!(
+            "Không thể {action} vì bạn đang chặn người dùng này. Hãy bỏ chặn trong Cài đặt → Bảo mật."
+        )))
+    } else {
+        Ok(Some(format!(
+            "Không thể {action} vì người dùng này đang chặn bạn."
+        )))
+    }
 }
 
 pub(super) async fn check_contact_policy(
@@ -275,11 +300,12 @@ pub(super) async fn check_contact_policy(
     target_id: &str,
     is_call: bool,
 ) -> std::result::Result<(), String> {
-    if is_blocked_between(db, sender_id, target_id)
+    let act = if is_call { "gọi điện" } else { "nhắn tin" };
+    if let Some(msg) = block_error_for_action(db, sender_id, target_id, act)
         .await
         .map_err(|e| e.to_string())?
     {
-        return Err("Khong the thuc hien do da chan lien he".into());
+        return Err(msg);
     }
     let settings = db
         .prepare("SELECT * FROM user_settings WHERE user_id = ?1")

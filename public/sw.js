@@ -1,5 +1,5 @@
-// HG CHAT Service Worker v3.10
-const STATIC_CACHE = "hgchat-static-v3-10";
+// HG CHAT Service Worker v3.11
+const STATIC_CACHE = "hgchat-static-v3-11";
 const STATIC_ICONS = new Set([
   "/logo.png",
   "/favicon.png",

@@ -299,8 +299,17 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let hdrs = raw.headers().clone();
     let body = raw.bytes().await?;
     let mut fresh = Response::from_bytes(body)?.with_status(st);
+    let is_html = hdrs
+        .get("content-type")
+        .ok()
+        .flatten()
+        .map(|v| v.to_ascii_lowercase().contains("text/html"))
+        .unwrap_or(false);
     for (hk, hv) in hdrs.entries() {
         let _ = fresh.headers_mut().set(&hk, &hv);
+    }
+    if is_html {
+        let _ = fresh.headers_mut().set("Content-Language", "vi");
     }
     apply_security_headers(fresh, &origin)
 }

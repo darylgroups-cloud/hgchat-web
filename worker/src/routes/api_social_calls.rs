@@ -253,8 +253,8 @@ pub(super) async fn handle(
         if target_user_id == ctx.user.id {
             return json_err(400, "Khong the tu ket ban voi chinh minh", origin);
         }
-        if is_blocked_between(&db, &ctx.user.id, &target_user_id).await? {
-            return json_err(403, "Khong the gui loi moi do da chan lien he", origin);
+        if let Some(msg) = block_error_for_action(&db, &ctx.user.id, &target_user_id, "gửi lời mời kết bạn").await? {
+            return json_err(403, &msg, origin);
         }
 
         let already_friend = db

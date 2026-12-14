@@ -683,8 +683,8 @@ pub(super) async fn handle(
                     .await?
                     .and_then(|v| v.get("user_id").and_then(|s| s.as_str()).map(|s| s.to_string()))
                 {
-                    if is_blocked_between(&db, &ctx.user.id, &peer).await? {
-                        return json_err(403, "Khong the gui tin nhan do da chan lien he", origin);
+                    if let Some(msg) = block_error_for_action(&db, &ctx.user.id, &peer, "gửi tin nhắn").await? {
+                        return json_err(403, &msg, origin);
                     }
                 }
             }
