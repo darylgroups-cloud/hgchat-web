@@ -50,7 +50,7 @@ export const SfuVideoTile: React.FC<{
   const initial = (participant.userName || "T").trim().charAt(0).toUpperCase();
 
   return (
-    <div className="relative w-full h-full min-h-[150px] rounded-2xl bg-[#121520] border border-white/[0.08] overflow-hidden flex items-center justify-center shadow-2xl">
+    <div className="relative w-full h-full min-h-[150px] rounded-2xl hg-call-tile border border-white/[0.1] overflow-hidden flex items-center justify-center shadow-2xl">
       <audio ref={aRef} autoPlay playsInline className="hidden" />
       <video
         ref={vRef}

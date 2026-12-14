@@ -1,25 +1,20 @@
-export type ThemeMode = "dark" | "light";
+export type ThemeMode = "carbon" | "dark" | "light";
 
 const THEME_KEY = "hg_theme_mode";
 
 export function getThemeMode(): ThemeMode {
   try {
     const saved = localStorage.getItem(THEME_KEY);
-    if (saved === "light" || saved === "dark") return saved;
+    if (saved === "carbon" || saved === "light" || saved === "dark") return saved;
   } catch {}
-  return "dark";
+  return "carbon";
 }
 
 export function applyThemeMode(mode: ThemeMode): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
-  if (mode === "light") {
-    root.setAttribute("data-theme", "light");
-    root.style.colorScheme = "light";
-  } else {
-    root.removeAttribute("data-theme");
-    root.style.colorScheme = "dark";
-  }
+  root.setAttribute("data-theme", mode);
+  root.style.colorScheme = mode === "light" ? "light" : "dark";
 }
 
 export function setThemeMode(mode: ThemeMode): void {

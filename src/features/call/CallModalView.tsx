@@ -101,7 +101,7 @@ export const CallModalView: React.FC<CallModalViewProps> = ({
       }`}
     >
       <div
-        className={`relative w-full flex flex-col overflow-hidden bg-[#090A0F] ${
+        className={`relative w-full flex flex-col overflow-hidden hg-call-surface ${
           isFullScreen
             ? "h-dvh rounded-none"
             : "h-dvh sm:h-[88dvh] sm:max-w-5xl sm:rounded-3xl sm:border sm:border-white/[0.1] sm:shadow-[0_28px_80px_-16px_rgba(0,0,0,0.92)]"
@@ -371,7 +371,7 @@ export const CallModalView: React.FC<CallModalViewProps> = ({
                 isAndroidPip ? "hidden" : "flex"
               }`}
             >
-              <div className="pointer-events-auto inline-flex items-center gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-2 rounded-full bg-[#121520]/82 backdrop-blur-2xl border border-white/[0.12] shadow-[0_20px_50px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)]">
+              <div className="pointer-events-auto inline-flex items-center gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-2 rounded-full hg-call-dock bg-[#121520]/82 backdrop-blur-2xl border border-white/[0.12] shadow-[0_20px_50px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)]">
                 <button
                   onClick={onToggleMic}
                   title={micOn ? "Tắt Micro" : "Bật Micro"}

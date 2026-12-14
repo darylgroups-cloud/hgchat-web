@@ -4,8 +4,8 @@
   "description": "Nhắn tin & gọi video bảo mật tốc độ cao",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#020617",
-  "theme_color": "#020617",
+  "background_color": "#090A0F",
+  "theme_color": "#090A0F",
   "orientation": "portrait-primary",
   "icons": [
     {

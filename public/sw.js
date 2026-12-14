@@ -1,11 +1,15 @@
-// HG CHAT Service Worker v3.8
-const STATIC_CACHE = "hgchat-static-v3-8";
+// HG CHAT Service Worker v3.10
+const STATIC_CACHE = "hgchat-static-v3-10";
 const STATIC_ICONS = new Set([
   "/logo.png",
   "/favicon.png",
   "/apple-touch-icon.png",
   "/icon-192.png",
   "/icon-512.png",
+  "/carbon1.jpg",
+  "/carbon2.jpg",
+  "/carbon3.jpg",
+  "/carbon4.jpg",
 ]);
 const PRECACHE_URLS = [
   "/",
@@ -15,6 +19,10 @@ const PRECACHE_URLS = [
   "/logo.png",
   "/favicon.png",
   "/apple-touch-icon.png",
+  "/carbon1.jpg",
+  "/carbon2.jpg",
+  "/carbon3.jpg",
+  "/carbon4.jpg",
 ];
 
 self.addEventListener("install", (event) => {

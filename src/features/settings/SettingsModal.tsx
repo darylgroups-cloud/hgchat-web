@@ -13,6 +13,7 @@ import {
   FileText,
   Sun,
   Moon,
+  Layers,
   ShieldCheck,
   RefreshCw,
   Copy,
@@ -107,7 +108,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleThemeChange = (mode: ThemeMode) => {
     setLocalThemeMode(mode);
     setThemeMode(mode);
-    setNotice(mode === "light" ? "Đã chuyển sang giao diện Sáng (Văn phòng)" : "Đã chuyển sang giao diện Tối");
+    setNotice(
+      mode === "carbon"
+        ? "Đã chuyển sang giao diện Carbon"
+        : mode === "light"
+          ? "Đã chuyển sang giao diện Sáng (Văn phòng)"
+          : "Đã chuyển sang giao diện Tối trơn"
+    );
   };
 
   const handleToggleGps = (enabled: boolean) => {
@@ -351,28 +358,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="rounded-2xl hg-group-card hg-group-divider overflow-hidden">
                   <div className="p-4 space-y-2.5">
                     <div className="text-xs font-medium hg-text-main">Chế độ giao diện hiển thị</div>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleThemeChange("carbon")}
+                        className={`py-2.5 px-2.5 rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition hg-press ${
+                          themeMode === "carbon"
+                            ? "bg-white/[0.15] border-white/45 text-white shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.55)]"
+                            : "hg-btn-secondary"
+                        }`}
+                      >
+                        <Layers className="w-4 h-4 shrink-0" /> Carbon
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleThemeChange("dark")}
-                        className={`py-2.5 px-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 transition hg-press ${
+                        className={`py-2.5 px-2.5 rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition hg-press ${
                           themeMode === "dark"
                             ? "bg-indigo-500/15 border-indigo-400/50 text-indigo-300"
                             : "hg-btn-secondary"
                         }`}
                       >
-                        <Moon className="w-4 h-4" /> Giao diện Tối (Mặc định)
+                        <Moon className="w-4 h-4 shrink-0" /> Tối trơn
                       </button>
                       <button
                         type="button"
                         onClick={() => handleThemeChange("light")}
-                        className={`py-2.5 px-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 transition hg-press ${
+                        className={`py-2.5 px-2.5 rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition hg-press ${
                           themeMode === "light"
                             ? "bg-indigo-500/15 border-indigo-500 text-indigo-600"
                             : "hg-btn-secondary"
                         }`}
                       >
-                        <Sun className="w-4 h-4" /> Giao diện Sáng (Văn phòng)
+                        <Sun className="w-4 h-4 shrink-0" /> Sáng
                       </button>
                     </div>
                   </div>

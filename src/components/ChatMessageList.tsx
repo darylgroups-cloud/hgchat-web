@@ -107,7 +107,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
               )}
 
               {isDecryptError ? (
-                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.03] border border-dashed border-white/[0.12] text-[11px] hg-text-muted">
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full hg-glass-bar border border-dashed border-white/[0.14] text-[11px] hg-text-muted">
                   <Lock className="w-3 h-3 opacity-75 shrink-0" />
                   <span>{m.content.replace(/^\[|\]$/g, "")}</span>
                   <span className="opacity-60">• {formatTime(m.created_at)}</span>
