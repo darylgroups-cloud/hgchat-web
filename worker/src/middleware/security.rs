@@ -69,7 +69,7 @@ pub fn apply_security_headers(mut resp: Response, origin: &str) -> Result<Respon
     )?;
     h.set(
         "Access-Control-Allow-Headers",
-        "Content-Type, Authorization, X-Device-Id, X-Device-Name",
+        "Content-Type, Authorization, X-Device-Id, X-Device-Name, X-Fcm-Token",
     )?;
     h.set("Access-Control-Max-Age", "86400")?;
     h.set("X-Frame-Options", "DENY")?;

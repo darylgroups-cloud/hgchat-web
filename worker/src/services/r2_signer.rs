@@ -64,7 +64,11 @@ pub fn build_r2_presigned_url_with_query(
         .map(|v| v.to_string())
         .map_err(|_| "Chua cau hinh R2_SECRET_ACCESS_KEY tren server")?;
 
-    let bucket = "rustgram-media";
+    let bucket_owned = env
+        .var("R2_BUCKET_NAME")
+        .map(|v| v.to_string())
+        .unwrap_or_else(|_| "hgchat-media".to_string());
+    let bucket = bucket_owned.trim();
     let host = format!("{}.r2.cloudflarestorage.com", account_id.trim());
     let (date_stamp, amz_date) = utc_stamps();
 

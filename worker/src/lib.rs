@@ -5,7 +5,7 @@ pub mod realtime;
 pub mod routes;
 pub mod services;
 
-use middleware::auth::{authenticate, verify_firebase_token};
+use middleware::auth::authenticate;
 use middleware::security::{apply_security_headers, json_err, json_ok, now_ms, resolve_origin};
 use routes::api::handle_api;
 use serde::Deserialize;
@@ -195,15 +195,15 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
     }
 
     if path == "/api/realtime/notify" && req.method() == Method::Post {
-        let auth_header = req.headers().get("Authorization")?.unwrap_or_default();
-        let token = auth_header
-            .strip_prefix("Bearer ")
-            .unwrap_or_default()
-            .trim();
-        let project_id = env.var("FIREBASE_PROJECT_ID")?.to_string();
-        let Ok((uid, _email, name, _pic)) = verify_firebase_token(token, &project_id).await else {
-            return json_err(401, "Token khong hop le", &origin);
+        let ctx = match middleware::auth::authenticate(&req, &env).await {
+            Ok(c) => c,
+            Err(e) => {
+                let code = if e.starts_with("2FA_REQUIRED") { 403 } else { 401 };
+                return json_err(code, &e, &origin);
+            }
         };
+        let uid = ctx.user.id;
+        let name = ctx.user.display_name;
 
         let Ok(payload) = req.json::<RealtimeNotifyReq>().await else {
             return json_err(400, "Du lieu thong bao khong hop le", &origin);

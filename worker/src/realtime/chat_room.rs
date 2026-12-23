@@ -252,6 +252,18 @@ impl DurableObject for ChatRoom {
                 let _ = ws.close(Some(1011), Some("DB unavailable"));
                 return Ok(());
             };
+            if let Ok(stmt) = db
+                .prepare("SELECT is_disabled FROM users WHERE id = ?1")
+                .bind(&[JsValue::from_str(&uid)])
+            {
+                if let Ok(Some(row)) = stmt.first::<Value>(None).await {
+                    let disabled = row.get("is_disabled").and_then(|v| v.as_i64()).unwrap_or(0);
+                    if disabled != 0 {
+                        let _ = ws.close(Some(4003), Some("Account disabled"));
+                        return Ok(());
+                    }
+                }
+            }
             let eff_dev = if !req_dev.is_empty() {
                 req_dev
             } else {
